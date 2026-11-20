@@ -1,0 +1,43 @@
+<!--
+<ORCHESTRA_DIR>/projects/<slug>/crons.md: the only durable record of the orchestrator's session crons.
+Session crons live only in the session that made them: they die when it's archived or replaced, and recurring ones
+may expire after a few days. A new orchestrator re-creates every job here on load, using the schedule and prompt
+exactly as written. Whenever you create or change a recurring cron, write it here in the same turn.
+Use absolute paths in prompts; a cron fires with no conversation context. Delete these comments when done.
+-->
+
+# Session crons (<slug>)
+
+A new orchestrator re-creates every job below on load (recurring, schedule and prompt exactly as written). Before archiving or replacing the orchestrator, check its cron list against this file.
+
+## <Job name>
+
+Why: <who asked for it, when, and what it's for>.
+
+Schedule: `<cron expression>` (local time)
+
+Prompt:
+
+```
+<The full prompt the cron sends. Say what to run, how to run it windowless, where results land, what to tell the
+owner and when, and "re-create this job from crons.md when it expires".>
+```
+
+Known gaps: <e.g. "fires only while the orchestrator session is open; check for a missed run on load">.
+
+## Weekly health-check reminder
+
+Why: the weekly health check (see `health-checks.md`). The owner starts each check; this only reminds.
+
+Schedule: `<e.g. 0 9 * * 1>` (local time, Mondays)
+
+Prompt:
+
+```
+Weekly health-check reminder. Read <ORCHESTRA_DIR>\projects\<slug>\health-checks.md. If 7+ days have passed since the
+last logged check (or none is logged), and registry.md lists an escalation session: get current plan usage, then send
+the owner one notification: "Weekly health check due (last: <date or never>). Usage: <short>. Reply go to start it."
+Also list any credential in its "Expiring credentials" section that expires within 14 days. Don't start the check
+yourself. Note the reminder in briefed.md and commit the orchestra folder. Re-create this job from crons.md when it
+expires.
+```

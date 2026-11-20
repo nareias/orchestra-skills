@@ -1,0 +1,21 @@
+<!--
+story-difficulty.md: the owner's explicit difficulty rules, which win over the general criteria in WORK.md.
+Copy to docs/story-difficulty.md (or wherever WORK.md links). Delete these comments when done.
+-->
+
+# Story difficulty
+
+The planner reads this file when writing or refining a story and records one `**Difficulty:** routine` or `**Difficulty:** hard` line under Scope. Apply the directives below first; for work they don't cover, use the general criteria in [WORK.md](../WORK.md#worker-model-routing). Add each new difficulty directive here with its date and the work it covers.
+
+## Directives
+
+<!-- One bullet per class of work. Say what's in and what's out, with examples. -->
+
+- **<Class of work> (<yyyy-MM-dd>).** Use `hard` for stories that <create, change or debug X>. This applies even when the change is small, a test already exists, or the failure has a known repro. Examples: <...>. Work that only <displays or documents X> uses the general criteria.
+
+<!--
+Fictional example:
+- **Database migrations (2027-01-12).** Use `hard` for any story that adds or changes a migration, even a one-column
+  change. Rollback and data backfill need judgment the routine tier skipped twice. Story text that only documents the
+  schema uses the general criteria.
+-->

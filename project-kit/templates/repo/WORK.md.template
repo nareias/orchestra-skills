@@ -1,0 +1,169 @@
+<!--
+WORK.md: the project's work policy. Copy to the repo root as WORK.md, replace <placeholders>, delete these comments.
+The orchestra skills call this "the project's work policy" and rely on these sections by name:
+  Story format, Worker model routing, Picking up a story, Handing off a story, When a story is stuck.
+Keep the attempt-log, Diagnosis and handoff formats exactly as written: leads, troubleshooters and other
+harnesses parse them by their first words.
+-->
+
+# How work is tracked
+
+The backlog lives in <tracker>. Design docs say *why* and *how*; stories say *what's next* and *where it stands*. An agent should be able to pick up any `ready` story and finish it without asking anyone.
+
+`<backlog-tool>` below means `<exact command>`. It implements the verbs in the orchestra kit's BACKLOG-CLI contract.
+
+## Epics and stories
+
+| | What it is | Marker |
+|---|---|---|
+| **Epic** | One phase or theme of [the roadmap](<docs/roadmap.md>). Holds its stories and closes when they're all done. | `type:epic` |
+| **Story** | One piece of work that lands as **one PR**, about a day or less. | `type:story` |
+
+A story too big for one PR is split into new stories under the same epic before anyone starts it. **Dependencies** use <the tracker's "blocked by" links>; a story starts only when every blocker is closed.
+
+## Labels and statuses
+
+<!-- Use labels on GitHub; on Jira map these onto existing statuses, components or labels (see BACKLOG-CLI.md). -->
+
+| Group | Values | Meaning |
+|---|---|---|
+| Type | `type:epic`, `type:story` | |
+| Owner | `owner:agent` | Any agent session can do it. |
+| | `owner:<human>` | Needs a person: a review, a decision, a manual step. Agents skip these. |
+| Status | `status:needs-refinement` | Too thin to start, or parked. |
+| | `status:ready` | Written up; startable once its blockers close. |
+| | `status:in-progress` | Claimed. The claiming comment names the session. |
+| Priority | `priority:blocker` | <e.g. a red mainline.> Takes the next free worker slot. |
+| Size | `size:S`, `size:M`, `size:L` | Under a day, a few days, a week or more. Split an `L` before starting. |
+| Area | `area:<a>`, `area:<b>` | Rough part of the codebase, for spotting overlap. |
+
+There's no "in review" or "done" status: an open PR that names the story is in review, and merging it closes the story.
+
+## Story format
+
+Every story body has these sections, in this order. They match the fields of an orchestra `TASK` brief, so a lead turns a story into a task by copying it.
+
+```markdown
+## Goal
+One or two sentences: what exists when this is done.
+
+## Context
+Links to the design sections, tickets or incidents it builds on. Link, don't retell.
+
+## Scope
+- What to build.
+- **Touches:** the files and folders it will change. Two stories in progress at once must not overlap here.
+- **Difficulty:** routine | hard (see Worker model routing).
+- **Out of scope:** what not to change.
+
+## Done when
+- Checks anyone can run: test commands, a command and its expected output, a file that must exist, a number to reach.
+- Always: the project's tests pass, and the PR that names this story is merged per AGENTS.md "Merge and deploy".
+
+## Notes
+Decisions already made, defaults to take, known pitfalls.
+```
+
+`<backlog-tool>` refuses to mark a story `ready` without every section, a **Touches:** line, a **Difficulty:** line and at least one **Done when** item.
+
+## Worker model routing
+
+The planner records one **Difficulty:** line under Scope when writing or refining a story. It checks [story difficulty directives](<docs/story-difficulty.md>) first. Otherwise: `routine` when the approach and verification are clear (a localized fix with a known repro); `hard` when the worker must diagnose an unclear failure, reason across components, or reconcile conflicting evidence. A small story can be hard. The size label still says how much work fits in the PR.
+
+<!-- Model names are examples; use the ones your plans give you. Keep the three rows. -->
+
+| Story difficulty | Codex worker | Claude Code worker |
+| --- | --- | --- |
+| `routine` | <Codex model>, low effort | Sonnet, medium |
+| `hard` | <Codex model>, high effort | Opus, high |
+| Missing or unrecognized | <Codex model>, medium effort | Sonnet, medium |
+
+The lead reads the story before launch, applies the table, and records the model and effort in the TASK brief or its Workers table. If evidence changes the difficulty, the planner updates the story and the next launch uses the new tier. A resumed worker keeps its launch settings.
+
+## Picking up a story
+
+1. List what can start: `<backlog-tool> ready`. It shows startable stories and what's in progress, with each one's Touches.
+2. Pick one whose **Touches** don't overlap anything in progress. Claim it: `<backlog-tool> start <n> "<your session name>"`.
+3. Work on a branch per AGENTS.md, with tests.
+4. Open a PR that names the story, and land it exactly as AGENTS.md "Merge and deploy" says.
+5. Follow-ups you discover become new stories under the same epic. Don't widen the current one.
+
+If something outside the story blocks it, say so on the story: `<backlog-tool> set <n> --comment "<what's blocking it>"`. If it needs a person, file an `owner:<human>` story and block on it: `set <n> --block <new story>`. To give up a claim: `set <n> --status ready --comment "<why>"`.
+
+## Handing off a story
+
+Use the story to move work between sessions or harnesses (Claude Code and Codex), including a transfer of PR integration alone. A handoff continues the same attempt unless the outgoing session already logged one.
+
+1. The outgoing session pushes its WIP and checks the remote tip, leaves any PR open, posts the comment below with `<backlog-tool> set <n> --comment-file <file>`, and stops touching the branch.
+2. The incoming session reads the story, its comments, blockers, PR and branch before editing, and reconciles anything pushed after the checkpoint.
+3. It continues the same branch in its own worktree, and records acceptance with a one-line comment naming itself, the commit it resumed from and who owns integration.
+4. It keeps the same attempt count and PR.
+
+```text
+Handoff #<story> from <harness and session> to <harness and session, or lead>
+Released: <story implementation | PR integration | both>
+Branch: <remote branch> @ <pushed SHA>
+PR: <number or none>
+Progress: <completed work, remaining Done when, attempt number>
+Evidence: <test command, tested SHA, result, run or PR links>
+Next: <concrete action and any blocker or queue id>
+Integration: <session or lead>
+```
+
+## When a story is stuck
+
+Progress is counted on the story, against its **Done when**. A goal that keeps failing gets a second opinion and then reaches the owner, instead of turning into one follow-up after another.
+
+**What counts as an attempt**
+- **Counts:** one try at the Done when that ends in a result: a report (done, blocked, failed, question), a relaunch, or a re-scope.
+- **Same attempt:** resuming after a pause or a handoff.
+- **Not an attempt:** a wait (restart, free test environment). Note it in a one-line comment.
+
+**Log every attempt** on the story. Whoever ran it posts it; under the orchestra, the lead posts it when a worker reports. Write it to a file and post it with `<backlog-tool> set <n> --comment-file attempt.md`:
+
+```
+Attempt <k> on <#first story of the goal>, <who>, <yyyy-MM-dd HH:mm>
+Tried: <what changed or ran, with branch and commit>
+Result: <the evidence: numbers, run id, tests, PR>
+Done-when: closer | no closer | met. <why, measured against the story's Done when>
+Next: <the next try> | stuck: <why>
+```
+
+**Follow-ups carry the count.** A follow-up that retries the same outcome says so in its Context, e.g. `Same goal as #<n>. Attempts so far: 4 (#<n>, #<m>)`, and numbers on from there. A follow-up with a different Done when starts at 1.
+
+**A story is stuck** when two attempts in a row end "no closer" (counted across follow-ups), or whoever is working on it says it's stuck. Inside one attempt, a worker reports after the same fix fails 3 times or after about 30 minutes with no progress.
+
+**When it's stuck:**
+1. **Stop retrying.** File no new follow-up for the same goal.
+2. **Get a second opinion** from someone who didn't make the attempts (under the orchestra, the troubleshooter). It posts a `Diagnosis` comment with one verdict: **next try** (with a brief), **story wrong** (the planner rewrites or splits it), **the owner's call**, or **escalate** (a deeper look, when the cause can't be pinned down well enough to brief a try).
+3. **Escalate,** if that's the verdict: a deeper diagnosis with one of the first three verdicts, which is final. No attempts meanwhile.
+4. **Make one more attempt** from the latest diagnosis, if that's the verdict.
+5. **Park it at the time box.** If that attempt is also "no closer", or the verdict was the owner's call, stop. The owner gets one short question: the goal in plain words, the attempt count and best result, the diagnosis, and 2-3 options with one recommended. Park the story with the question's id: `<backlog-tool> set <n> --status needs-refinement --comment "Parked: time box, see <question id>"`.
+
+A session outside the orchestra that gets stuck posts its attempt log and a `stuck:` comment, then stops.
+
+## Writing a new story
+
+- **One PR's worth.** If it needs "and then", it's two stories.
+- **Done when** is checkable without asking anyone.
+- **Touches** is honest: it's how parallel work avoids collisions.
+- File it with `<backlog-tool> new "<title>" --epic <n> --owner agent --size S --area <area> --body story.md [--status ready] [--blocked-by 15,20]`. Don't create stories by hand in the tracker's UI if the tool also sets links the UI doesn't.
+
+## Flaky tests
+
+<!-- Replace with the team's policy if it has one; AGENTS.md "Merge and deploy" wins on conflict. -->
+
+A failing test counts as a flake only after a passing rerun **on the same commit**. Then the flake gets its own story (`<backlog-tool> new ... --area <area>`) naming the test, the commit and both runs. A failure that doesn't pass on rerun is a real failure, whatever it looks like.
+
+## Merging
+
+How a PR lands, who merges, where CI results appear, and how changes reach production are fixed by the team's pipeline and described in [AGENTS.md "Merge and deploy"](AGENTS.md#merge-and-deploy). Follow it exactly. Every PR carries its evidence: the tested commit, what it was tested against, the command and the pass count.
+
+## Running under the orchestra
+
+- The lead fills worker slots from `<backlog-tool> ready`: the highest-priority story whose blockers are closed and whose Touches and shared resources allow it to run alongside the active ones. `priority:blocker` stories go first.
+- Each worker works on its own branch and pushes WIP at least every 15 minutes.
+- The lead reviews each finished branch and lands it per AGENTS.md "Merge and deploy".
+- Questions for the owner go to the orchestrator's queue. Work the owner must do becomes an `owner:<human>` story.
+- A stuck story gets its second opinion from the troubleshooter, and a deeper one from the escalation session if the troubleshooter says `escalate`.
+- About once a week, the escalation session runs a health check: drift from the roadmap, clusters of stuck work, risky assumptions, wasted effort.

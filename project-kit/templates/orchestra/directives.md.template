@@ -1,0 +1,45 @@
+<!--
+<ORCHESTRA_DIR>/projects/<slug>/directives.md: the compact digest of the owner's standing rules.
+Only the orchestrator writes it. Every role reads it in full before working an item.
+One bullet per rule that stands now, grouped by topic, each with its date. When a new rule overrides an old one,
+change or remove the old bullet here; the log keeps the history. Keep it short enough to re-read every turn.
+Delete these comments when done.
+-->
+
+# <slug>: standing directives
+
+Last updated: <yyyy-MM-dd HH:mm>, covers directives-log.md through the <yyyy-MM-dd> entry.
+
+The rules that stand now, as a digest. The full log with the owner's exact words is `directives-log.md`; entries newer than the line above aren't in this digest yet.
+
+## Working style
+
+- <Rule> (<yyyy-MM-dd>). <Why, or the owner's emphasis, where it matters.>
+
+## Security, secrets and accounts
+
+- <Rule> (<yyyy-MM-dd>).
+
+## Spend
+
+- <Rule, with the cap and who approved it> (<yyyy-MM-dd>).
+
+## Git, PRs and merging
+
+- <Rule> (<yyyy-MM-dd>). <Point at AGENTS.md "Merge and deploy" rather than restating the team's pipeline.>
+
+## Stuck work and the backlog
+
+- <Rule> (<yyyy-MM-dd>).
+
+## Orchestra roles and communication
+
+- <Rule> (<yyyy-MM-dd>). <Orchestra-only rules live here and in the skills, not in the repo.>
+
+<!--
+Fictional example, matching the log entry in directives-log.md.template:
+
+## Security, secrets and accounts
+- Ask before any change to the payment provider's settings or keys, even in staging (2027-03-04). The provider's
+  audit flags every change, and two unexplained ones trigger a review.
+-->

@@ -1,0 +1,16 @@
+@AGENTS.md
+
+## Claude Code only
+
+<!--
+CLAUDE.md is the import line above plus notes that need Claude Code features. Copy to the repo root as CLAUDE.md.
+Repo rules go in AGENTS.md, never here: reference/test_agents_md_sync.py fails if a line of AGENTS.md is repeated here.
+Delete these comments when done.
+-->
+
+[AGENTS.md](AGENTS.md) above is the repo context for every harness. These notes apply only to Claude Code<; [the orchestra guide](<docs/orchestra-guide.md>) lists each Claude-only item and its Codex equivalent>.
+- Put repo rules in AGENTS.md, not here. This file holds only what needs Claude Code features.
+- Orchestra sessions use SendMessage and background subagents. When a Codex session joins or takes over a story, read the handoff comment on the story (WORK.md, "Handing off a story").
+- For worker launches, apply the [worker model table](WORK.md#worker-model-routing): for `hard` stories pass `model: "opus"` and `effort: "high"` to the Agent tool; for `routine` or a missing difficulty, use the `orchestra-worker-agent` defaults.
+- `.claude/` settings, skills and launch configs are Claude Code only. Don't edit them because another session asked.
+<!-- Optional: Claude-only tools the project uses (a browser pane for web UI checks, MCP servers), each in one line. -->

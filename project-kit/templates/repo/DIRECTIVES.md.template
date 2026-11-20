@@ -1,0 +1,32 @@
+<!--
+DIRECTIVES.md: the repo copy of the owner's standing rules, read by every harness.
+Copy to the repo root. The orchestra keeps the full log with the owner's exact words (directives-log.md in the
+orchestra state folder) and a digest (directives.md); the planner lands each lasting project rule here through a docs PR.
+Rules about orchestra roles and messaging stay in the orchestra skills, not here.
+One bullet per rule: bold name, date, the rule, a short quote where the wording matters, and why.
+Delete these comments when done.
+-->
+
+# Standing directives
+
+<Owner>'s standing instructions for every session working on this repo, under Claude Code or Codex. They hold until changed, and they override older text in other docs. Each rule carries the date it was given.
+
+## How work is done
+
+- **<Rule name> (<yyyy-MM-dd>).** <The rule, stated plainly.> <Optional short quote: Owner: "<exact words>".> <Why, in one line, or the incident that caused it.>
+
+## Security and secrets
+
+- **<Rule name> (<yyyy-MM-dd>).** <...>
+
+## Spend and paid services
+
+- **<Rule name> (<yyyy-MM-dd>).** <What may cost money, the cap, who approves.>
+
+## Testing and verification
+
+- **<Rule name> (<yyyy-MM-dd>).** <...>
+
+## <Other topic>
+
+- **<Rule name> (<yyyy-MM-dd>).** <...>

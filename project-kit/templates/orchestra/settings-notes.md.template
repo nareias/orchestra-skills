@@ -1,0 +1,68 @@
+<!--
+<ORCHESTRA_DIR>/settings-notes.md (or portable/settings-notes.md): every harness permission and setting the orchestra
+relies on, in plain language, so it can be rebuilt on a new machine or recreated in another harness.
+Write it from your real settings files. Never copy secret values, tokens, account ids or MCP credentials: say that
+they exist and where to re-enter them. Delete these comments and the example rows when done.
+-->
+
+# Harness settings, in plain language
+
+Sources: <user-level Claude settings file>, <the orchestra folder's .claude/settings.json>, <project .claude/settings.json>, <Codex config file>. Exported <yyyy-MM-dd>. No secret values appear here.
+
+**Legend for the Kind column**
+- **Standing approval:** the owner approved this in their own words (link the directive or decision). It changes what agents may do, so recreate it in every harness, with the same limits.
+- **Convenience:** it only saves permission prompts. Safe to drop; agents will just ask more.
+- **Stale:** a later directive forbids it. Don't carry it over.
+
+## General
+
+| Setting | Value | Meaning | Codex equivalent |
+|---|---|---|---|
+| default permission mode | <e.g. auto> | <how actions get approved without the owner> | approval policy `<on-request / never>` + sandbox `<workspace-write>` |
+| additional directories | `<ORCHESTRA_DIR>` | every session can read and write the orchestra folder | add it to the sandbox's writable roots |
+| default model / effort | <...> | <the orchestrator sets per-role models on top> | `model` / `model_reasoning_effort` |
+
+## Allowed without asking
+
+| Rule | Plain language | Kind | Codex equivalent |
+|---|---|---|---|
+| `git push *` (but see the deny list) | Push feature branches. | Standing approval (<directive date>) | command rule allowing `git push` prefixes; AGENTS.md forbids the protected branches |
+| `<backlog-tool> *` | Read and update the backlog. | Convenience | command rule for the tool's prefix |
+| `powershell -NoProfile -File <...>/queue.ps1 *` | Run the queue helper. The exact form matters: the skills call it like this. | Convenience | command rule for the same prefix |
+| `Edit(<ORCHESTRA_DIR>/**)` | Edit files in the orchestra folder. | Convenience | writable root |
+| <...> | <...> | <...> | <...> |
+
+## Never runs
+
+| Rule | Plain language | Codex equivalent |
+|---|---|---|
+| `git push * <protected branch>` | Never push to a protected branch. | forbidden command prefix + AGENTS.md rule |
+| `git push --force*`, `git push -f*` | Never force-push. | forbidden command prefix |
+| `<merge command> --admin*` | Never bypass branch protection. | forbidden command prefix |
+| `Read(**/.env*)` | Never read secret files. | sandbox read deny, if supported; AGENTS.md rule |
+
+## Classifier context (auto mode)
+
+<What the auto-mode environment text tells the classifier about this machine and project, and each extra allow rule,
+with the owner's approval for it. Spend approvals name the cap and where the cap is recorded.>
+
+| # | Allows | Owner's approval | Codex equivalent |
+|---|---|---|---|
+| 1 | <...> | <date, words or Q-id> | <...> |
+
+## Hooks
+
+| Where | Event | Command | Does |
+|---|---|---|---|
+| `orchestrator` skill frontmatter | `UserPromptSubmit` | `powershell -NoProfile -File $HOME/.claude/skills/orchestrator/scripts/queue.ps1 count` | Puts the queue footer line into the orchestrator's context on each owner turn. Codex: run `queue.ps1 count` at the end of each orchestrator turn. |
+
+## Orchestrator-only settings
+
+<Tools denied in the orchestra folder's .claude/settings.json so the orchestrator's context stays small. Codex: start
+the orchestrator with a profile that has no MCP servers and a read-mostly sandbox.>
+
+## MCP servers
+
+| Name | Transport | Notes |
+|---|---|---|
+| <name> | <stdio / http> | <What it's for. Its credentials are not copied: re-enter them by hand in each harness.> |

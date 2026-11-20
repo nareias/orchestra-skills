@@ -1,0 +1,45 @@
+<!--
+orchestra-guide.md: what the Codex skills call "the target project's orchestra guide", and the place Claude-only
+items get their Codex equivalents. Copy to docs/orchestra-guide.md and link it from AGENTS.md. Delete these comments.
+-->
+
+# Using the orchestra from Claude Code and Codex
+
+Start with [AGENTS.md](../AGENTS.md), [DIRECTIVES.md](../DIRECTIVES.md) and [WORK.md](../WORK.md). Both harnesses use the same backlog, branch-per-story workflow, and test and merge rules.
+
+## Shared state
+
+- Orchestra state folder: `<ORCHESTRA_DIR>` (on each machine; not in this repo). Project slug: `<slug>`.
+- Role ownership is recorded in `<ORCHESTRA_DIR>/registry.md`. One active owner per role, one writer per story branch.
+- Inboxes and the queue are read and written only through the helpers:
+
+```powershell
+$scripts = Join-Path $HOME '.claude/skills/orchestrator/scripts'
+& (Join-Path $scripts 'inbox.ps1') -Project <slug> -Inbox lead next
+& (Join-Path $scripts 'queue.ps1') list -Project <slug>
+```
+
+## Roles per harness
+
+| Role | Claude Code | Codex |
+| --- | --- | --- |
+| Orchestrator | `orchestrator` skill | `$orchestrator` |
+| Lead | `orchestra-lead` skill | `$orchestra-lead` |
+| Worker | `orchestra-worker-agent` subagent (or `orchestra-worker` session) | `$orchestra-worker` |
+| Planner | `orchestra-planner` agent or session | `$orchestra-planner` |
+| Troubleshooter | `orchestra-troubleshooter` agent or session | `$orchestra-troubleshooter` |
+| Escalation | `orchestra-escalation` session (the owner starts it) | none: route to the Claude session |
+
+## Claude-only items and their Codex equivalents
+
+| Claude Code | Codex equivalent |
+| --- | --- |
+| `CLAUDE.md` (imports AGENTS.md) | AGENTS.md directly |
+| Agent tool `model`/`effort` per worker | the spawn call's model and reasoning effort, per WORK.md's routing table |
+| SendMessage to a subagent or session | the inbox item id; the receiving role reads its inbox |
+| `.claude/settings.json` permissions | approval policy, sandbox mode and command rules (see the orchestra's `settings-notes.md`) |
+| <other Claude-only tools the project uses> | <equivalent, or "none"> |
+
+## Transferring a story
+
+The story, its pushed branch and its PR are the resume points. Use the handoff comment in [WORK.md](../WORK.md#handing-off-a-story).

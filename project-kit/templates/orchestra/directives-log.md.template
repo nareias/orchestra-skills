@@ -1,0 +1,30 @@
+<!--
+<ORCHESTRA_DIR>/projects/<slug>/directives-log.md: the full, append-only log of the owner's decisions, in their own words.
+Only the orchestrator writes it. Newest first: add each new entry at the top under its date. Never edit or drop
+an old entry; a later entry overrides an earlier one. Then update directives.md and its "Last updated" line.
+Each entry: the exact quote, then what it decides, then why (the owner's reason or the incident behind it).
+Delete these comments when done; keep the example only as a model, then delete it too.
+-->
+
+# <slug>: directives log
+
+The full dated log of the owner's decisions, in their own words, kept by the orchestrator. Append-only and newest first. The digest of what stands now is `directives.md`; read that first. Come here for exact wording, the history of a rule, or to reconcile the digest.
+
+## <yyyy-MM-dd>
+
+- <HH:mm> "<the owner's exact words, unedited>"
+  - Decides: <the rule, in one line>.
+  - Why: <the owner's reason, or the incident or question that prompted it, with links>.
+  - Supersedes: <earlier entry's date and rule, or "none">.
+
+<!--
+Fictional example (a small web app):
+
+## 2027-03-04
+
+- 14:20 "Don't touch the payment provider settings without asking me first, even on staging. They audit every change."
+  - Decides: agents ask before any change to payment provider settings or keys, in every environment.
+  - Why: a worker rotated a staging webhook secret during story #212; the provider's audit flagged it, and the owner
+    had to explain the change. Q-031.
+  - Supersedes: none.
+-->

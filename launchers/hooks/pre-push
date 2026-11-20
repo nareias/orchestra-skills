@@ -1,0 +1,35 @@
+#!/bin/sh
+# Orchestra worker guard: refuse force-pushes and pushes to protected branches.
+#   ORCHESTRA_PROTECTED_BRANCHES   space-separated branch names (default "main prod")
+#   ORCHESTRA_ALLOW_PROTECTED_PUSH 1 lets fast-forward pushes to protected branches through (automated promotion only)
+#   ORCHESTRA_CHAIN_HOOKS          a hooks folder whose own pre-push runs after this check
+# A force-push (the remote tip is not an ancestor of what is pushed) and deleting a protected branch are always refused.
+# Hosted branch protection can be unavailable (free private repos), so this local hook is the guard.
+zero=0000000000000000000000000000000000000000
+protected="${ORCHESTRA_PROTECTED_BRANCHES:-main prod}"
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+cat > "$tmp"
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in refs/heads/*) ;; *) continue ;; esac
+  branch="${remote_ref#refs/heads/}"
+  is_protected=0
+  for p in $protected; do [ "$branch" = "$p" ] && is_protected=1; done
+  if [ "$local_sha" = "$zero" ]; then
+    if [ "$is_protected" = 1 ]; then echo "orchestra guard: refusing to delete protected branch $branch" >&2; exit 1; fi
+    continue
+  fi
+  if [ "$is_protected" = 1 ] && [ "$ORCHESTRA_ALLOW_PROTECTED_PUSH" != "1" ]; then
+    echo "orchestra guard: refusing to push to protected branch $branch (the lead passes --allow-protected-push for promotion)" >&2
+    exit 1
+  fi
+  if [ "$remote_sha" != "$zero" ] && ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+    echo "orchestra guard: refusing a force-push to $branch (remote tip is not an ancestor; fetch and merge, or ask the lead)" >&2
+    exit 1
+  fi
+done < "$tmp"
+chain="${ORCHESTRA_CHAIN_HOOKS:-}"
+if [ -n "$chain" ] && [ -f "$chain/pre-push" ]; then
+  "$chain/pre-push" "$@" < "$tmp" || exit $?
+fi
+exit 0

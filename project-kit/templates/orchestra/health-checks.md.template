@@ -1,0 +1,35 @@
+<!--
+<ORCHESTRA_DIR>/projects/<slug>/health-checks.md: the orchestrator's log of weekly health checks, plus the
+credentials that will expire and break automation if nobody renews them.
+Only the orchestrator writes it. Reports themselves go to health/<yyyy-MM-dd>.md, written by the escalation session.
+Never write a secret, token value, account id or key here: only what it is, where it's used and when it expires.
+Delete these comments when done.
+-->
+
+# Health checks (<slug>)
+
+A weekly check of whether the project is still building the right things, run by the escalation session as a HEALTHCHECK item (E-nnn). The owner kicks each one off when usage allows. The orchestrator reminds the owner once 7+ days have passed since the last entry. Reports go in `health\<yyyy-MM-dd>.md`.
+
+## Expiring credentials (check at each reminder)
+
+<!-- One line per credential that automation depends on. Describe it; never paste it. -->
+
+| What | Used by | Created | Expires | Renewal |
+|---|---|---|---|---|
+| <e.g. "CI read token for the test runner"> | <the job or script that breaks when it lapses> | <yyyy-MM-dd> | <yyyy-MM-dd> | <T-nnn task card with the steps, or a link to the runbook> |
+
+From two weeks before an expiry, the weekly reminder includes a renewal line for it.
+
+## Checks
+
+One entry per check, newest first.
+
+<!--
+### <yyyy-MM-dd> (E-<nnn>)
+Report: health\<yyyy-MM-dd>.md
+- <finding, one line>
+- <finding, one line>
+Routed: planner P-<nnn> (REVIEW); lead L-<nnn>, L-<nnn>; owner: <what went into the briefing>
+-->
+
+None yet.

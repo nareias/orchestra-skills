@@ -1,0 +1,82 @@
+<!--
+AGENTS.md: the single source of repo context for every harness (Claude Code, Codex, plain sessions).
+Copy to the repo root as AGENTS.md. Replace every <placeholder>. Delete these guidance comments when done.
+Keep it short: link to WORK.md and other docs instead of repeating them.
+The section headings "## Work tracking", "## Merge and deploy" and "## Claude Code and Codex both work here" are checked
+by reference/test_agents_md_sync.py; keep them (you may add text after the heading, e.g. "## Work tracking: Jira").
+-->
+
+# <project name>
+
+<One or two sentences: what this repo is and who uses it.> Start with [README.md](README.md)<, and [<design doc>](<path>)>. <Where designs, plans and the roadmap live, e.g. "Designs live in `docs/design/`; the plan is [docs/roadmap.md](docs/roadmap.md).">
+
+**Read [DIRECTIVES.md](DIRECTIVES.md) before starting work.** It holds the owner's standing rules. They hold until changed and override older text in other docs.
+
+## Work tracking
+
+<!-- Name the tracker and the backlog tool. The skills call it <backlog-tool>; this line is where it gets expanded. -->
+
+The backlog is <GitHub issues on <org>/<repo> | the <KEY> Jira project | ...>: epics with stories under them. [WORK.md](WORK.md) has the conventions: story format, labels and statuses, how to pick up a story, and what to do when one is stuck.
+- `<backlog-tool>` in the orchestra skills means `<exact command, e.g. python scripts/backlog.py>`. Its verbs (`ready`, `start`, `new`, `set`) follow the kit's BACKLOG-CLI contract.
+- Before starting work, find its story, or write one.
+- Every PR names the story it finishes with `<Closes #<n> | the ticket key in the PR title | your team's convention>`.
+<!-- If the tracker isn't GitHub: "`#<n>` in the skills means a ticket key here, and `<backlog-tool> show <key> --comments` replaces `gh issue view`." -->
+
+## Branches and commits
+
+<!-- How code is written is yours to choose. These defaults suit parallel agent work; change what doesn't fit. -->
+
+- Every change goes on its own branch, cut from an up-to-date `<base branch>`: `git fetch origin`, then `git switch -c <type>/<short-name> origin/<base branch>`. Branch types: <`feat/`, `fix/`, `docs/`, `chore/` | your team's naming rule>.
+- **Several sessions may share this checkout.** Don't switch branches in the shared folder. Do branch work in a separate `git worktree`.
+- Push work in progress to your own branch often (after each working step, at least every 15 minutes while working). A quiet branch is how a lead spots a stuck worker.
+- Never force-push a shared branch, and never bypass hooks.
+- Commit trailers and PR footers name the harness that made the change (`Co-Authored-By: Claude ...` and "Generated with Claude Code", or the Codex equivalent).
+
+## Merge and deploy
+
+<!--
+DESCRIBE THE PIPELINE YOU ALREADY HAVE. Don't redesign it here.
+The orchestra adapts to it. Fill each line from your real process (CI config, branch protection, release docs),
+with links. Where agents may not do a step, say so plainly; the lead will hand that step to a human.
+Mark anything undecided with TODO(owner).
+-->
+
+**This section describes the team's existing pipeline. Agents follow it exactly and never change it.**
+
+- **Protected branches:** <e.g. `main` and `release/*`; nobody pushes directly>.
+- **Who may merge:** <agents may merge their own PRs after approval | a human reviewer merges | a merge bot merges after labels>. <If agents may not merge: "The lead marks the PR ready and requests review from <team>; a human merges.">
+- **Required before merge:** <required checks by name; required approvals and from whom (CODEOWNERS); PR template fields; ticket link>.
+- **Where CI results appear and how an agent reads them:** <e.g. "GitHub checks on the PR: `gh pr checks <n>`" | "Jenkins: link in the PR comment; agents can't log in, so ask the lead" | ...>.
+- **Running the tests locally:** <command, from which folder, how long it takes; what CI runs that local runs don't>.
+- **Merge method:** <squash | merge commit | rebase>, <who deletes the branch>.
+- **After merge:** <what runs on the mainline: build, deploy to staging, release tagging, changelog>.
+- **Promotion and deploy:** <how a change reaches production: release branch, tag, deploy pipeline, approval gates, freeze windows; who triggers each step>.
+- **Hotfixes:** <the team's hotfix route>.
+- **Versions and changelog:** <who bumps versions and how; what a PR must include, if anything>.
+- **Flaky tests:** <the team's policy. Default if none: a failure counts as a flake only after a passing rerun on the same commit, and the flake gets its own story.>
+- **Agents never:** <e.g. approve their own PR, re-run a deploy, change CI config, skip a required check, merge during a freeze>.
+
+## Claude Code and Codex both work here
+
+Claude Code and Codex sessions may work in this repo at the same time. This file is the single source of repo context for both; `CLAUDE.md` imports it and adds only Claude-only notes.
+- Neither harness switches branches in the shared folder; each does branch work in its own git worktree.
+- One backlog: work goes through `<backlog-tool>`, whichever harness does it.
+- Coordinate through the tracker and PRs. To hand a story between harnesses, use the handoff comment in [WORK.md](WORK.md#handing-off-a-story).
+- Under the orchestra, both harnesses follow [the orchestra guide](<docs/orchestra-guide.md>).
+
+## Practical notes
+
+<!-- Shell quirks, how to run things, required hooks. Keep each line a rule an agent can follow. -->
+
+- <Shell: e.g. "Windows PowerShell 5.1: write commit messages and PR bodies to a UTF-8 file without a BOM and use `git commit -F <file>` and `--body-file <file>`. There is no `&&`: chain with `;` and `if ($?)`.">
+- <Tests: the command, the folder, the environment it needs, parallelism the machine can take.>
+- Enable the repo's hooks once per clone: `<git config core.hooksPath <hooks folder>>`.
+- <Processes: e.g. "Every process an agent starts, and every process the code spawns, is windowless. Code starts processes through `<wrapper module>`.">
+
+## Never
+
+<!-- Files nobody edits, secrets, paid or risky actions. Name them exactly. -->
+
+- Never open, print or commit secrets: `<.env files, credential stores, key files>`.
+- Never edit `<generated files, vendored code, files owned by another team>`.
+- <Paid or production actions agents may not take without the owner typing approval in that session.>

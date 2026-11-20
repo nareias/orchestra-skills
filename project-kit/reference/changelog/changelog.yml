@@ -1,0 +1,35 @@
+# ONLY IF YOUR PIPELINE LACKS ONE. Copy to .github/workflows/changelog.yml and the script to scripts/stamp_changelog.py.
+#
+# Stamp changelog.d/ fragments onto main after a merge.
+# A PR carries changelog.d/<branch>.md (first line minor or patch, then the entry). After the squash-merge this workflow runs
+# scripts/stamp_changelog.py, which gives each merged PR its own version, writes CHANGELOG.md and the version file, deletes
+# the fragments and pushes one "Stamp <version> (#<pr>)" commit as github-actions[bot]. A push made with GITHUB_TOKEN starts
+# no other workflow, so the stamp can't trigger itself. These commits are the one exception to "never push to main": say so
+# in AGENTS.md, and allow the bot in branch protection if main is protected.
+name: changelog
+
+on:
+  push:
+    branches: [main]
+    paths: ["changelog.d/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: changelog-stamp
+  cancel-in-progress: false
+
+jobs:
+  stamp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Stamp the pending fragments and push
+        # TODO: your version file, and --version-re if it isn't a Python __version__ line.
+        run: python3 scripts/stamp_changelog.py --version-file src/app/__init__.py --push --tries 5

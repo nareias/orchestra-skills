@@ -1,0 +1,8 @@
+# Live orchestra state, local settings and credentials
+/projects/
+/queue/
+/registry.md
+/.claude/
+/.env*
+**/.env*
+*.local.json

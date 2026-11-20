@@ -1,0 +1,34 @@
+<!--
+<ORCHESTRA_DIR>/registry.md: every orchestra project and session. Only the orchestrator writes it.
+Create it once per orchestra folder; add a project block per project. Delete these comments when done.
+-->
+
+# Registry
+
+Orchestrator: <session name> <session id> (since <yyyy-MM-dd>)
+
+## Projects
+
+| Project | Folder | Led by | Status |
+|---|---|---|---|
+| <slug> | <absolute path to the checkout> | <harness> lead `lead-<slug>` `<session id>` (since <yyyy-MM-dd>) | <planning / active / paused / done>, <top priority> |
+
+### <slug> roles
+
+<!-- One line per specialist role. A role with no line is in session mode. -->
+
+- planner: <subagent since <yyyy-MM-dd> | session <session id>>
+- troubleshooter: <subagent since <yyyy-MM-dd> | session <session id>>
+- escalation: <session <session id> | none>
+- backlog tool: `<exact command>` (see the repo's WORK.md)
+- worker cap: <n, or "per directives.md">
+
+## Waiting to start
+
+| Project | Name | Requested by | Card task_id | Brief |
+|---|---|---|---|---|
+
+## Sessions
+
+| Name | Role | Session id | Project | Model · effort | Status |
+|---|---|---|---|---|---|

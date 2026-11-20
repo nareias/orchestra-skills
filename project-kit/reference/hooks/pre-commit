@@ -1,0 +1,11 @@
+#!/bin/sh
+# Repair UTF-8 BOMs staged by tools such as PowerShell 5.1 Out-File and Set-Content.
+# Copy this folder into the repo (e.g. scripts/hooks/) and enable it once per clone:
+#   git config core.hooksPath scripts/hooks
+
+helper="${0%/*}/strip_staged_bom.py"
+if [ "${OS-}" = Windows_NT ]; then
+  # pythonw starts no console window; the pipe gives it a stderr stream for hook diagnostics.
+  exec pythonw -B -X utf8 "$helper" 2>&1
+fi
+exec python3 -B "$helper"
