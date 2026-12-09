@@ -11,6 +11,7 @@ Every start is `mcp__ccd_session__start_session` with `initiation: "user_asked"`
 | Troubleshooter (session mode) | `claude-opus-5-5` | `high` | project folder | `false` (it makes a detached git worktree per item) | `troubleshooter-<slug>` |
 | Escalation (the user starts it) | `claude-fable-5-2` | `high` | project folder | `false` (it makes a detached git worktree per item when it needs one) | `escalation-<slug>` |
 | Worker session | `claude-sonnet-5-5` | `medium` | project folder | `true` if the folder is a git repo, else `false` | `w-<slug>-<n>` |
+| Status agent (one per orchestrator) | `claude-sonnet-5-5` | `medium` | `<ORCHESTRA_DIR>\status` | `false` | `status-<slug>` (the orchestrator's main project) |
 
 In subagent mode (the orchestrator skill's **Specialist dispatch**), the planner and troubleshooter aren't sessions. They're subagents launched with the Agent tool from the agent definitions `$HOME\.claude\agents\orchestra-planner.md` (Opus, high) and `orchestra-troubleshooter.md` (Opus, xhigh), which set model and effort. Use the dispatch briefs at the end of this file.
 
@@ -66,7 +67,7 @@ You are the orchestra planner for project <slug>. Load the `orchestra-planner` s
 
 Project: <slug>: <one-line goal>
 Folder: <path>
-Notes file (yours): <ORCHESTRA_DIR>\projects\<slug>\plan.md <"new: create it" | "existing: pick up from it">
+Notes (yours): one file per planning thread in <ORCHESTRA_DIR>\projects\<slug>\plan\ <"new: create the folder" | "existing: pick up from it">
 Inbox (your jobs, P-nnn): <ORCHESTRA_DIR>\projects\<slug>\planner-inbox.json, read with inbox.ps1 -Inbox planner -Project <slug>
 Read-only context: projects\<slug>\directives.md (the compact digest; directives-log.md only for exact wording or history) and projects\<slug>\state.md
 Orchestrator: <your session id>
@@ -107,6 +108,30 @@ First item: none: send the orchestrator "READY: escalation-<slug> <your session 
 
 Every later message to it starts with the item line and carries `Load the orchestra-escalation skill with the Skill tool and follow it.`, because its context is cleared after each item.
 
+## Status agent brief
+
+You start it yourself, on a turn the user typed (see the orchestrator skill, **Status agent**). The background line for it: `Part of the user's orchestra. This session is the orchestra's status agent: the user comes here for updates. Shared state is in <ORCHESTRA_DIR>; the rules every role follows are in $HOME\.claude\skills\orchestrator\references\protocol.md.`
+
+Its working folder needs `status\CLAUDE.md` first, so the skill loads again after it clears itself. Create it with the Write tool if it's missing:
+
+```
+You are this orchestra's status agent: the user comes here for updates. Load the `orchestra-status` skill with the Skill tool and follow it, before you answer anything.
+
+Other orchestra roles: don't open files in this folder; read them with `status.ps1`.
+```
+
+The brief:
+
+```
+You are the orchestra status agent for this orchestrator. Load the `orchestra-status` skill with the Skill tool and follow it.
+Orchestra folder: <ORCHESTRA_DIR> (your working folder is its status\ folder)
+Projects: <slug>: <project folder>; <GitHub owner/repo> (one line per project this orchestrator runs)
+Orchestrator: <your session id> (send it only USER via status: relays)
+Script roots: status.ps1 -Root <ORCHESTRA_DIR>; inbox.ps1 -Root <ORCHESTRA_DIR>\projects; queue.ps1 -Root <ORCHESTRA_DIR>
+user-asks.md: <"exists: keep its format and entries" | "new: build it from list -AskedBy user and the archives">
+First step: run On load, then end your turn with the ready line. Speak again only when the user types to you.
+```
+
 ## Dispatch briefs (subagent mode)
 
 The Agent tool's `prompt`, one item per launch. Launch with `subagent_type` set to the role's agent and `run_in_background: true`. Don't set `model`, `effort` or `isolation`. The brief must stand alone: the subagent sees none of your conversation.
@@ -117,7 +142,8 @@ Planner (`subagent_type: "orchestra-planner"`):
 P-<nnn> <TYPE> <slug>: <title>
 Read the item with: & "$HOME\.claude\skills\orchestrator\scripts\inbox.ps1" -Inbox planner -Project <slug> show -Id P-<nnn>
 Project folder: <path>
-Notes file (yours): <ORCHESTRA_DIR>\projects\<slug>\plan.md
+Your thread file: <ORCHESTRA_DIR>\projects\<slug>\plan\<thread>.md <"existing" | "new: create it"> (write only this one; prune it before you report)
+Other planners running: <P-ids and their threads, or "none">
 Orchestrator session id (owner for any queue card you file): <your session id>
 Context the item doesn't hold: <the user's words or links not in the item, or "none">
 <Resumed: an earlier run of this item was interrupted; check for the p-<nnn> worktree, its docs/p-<nnn>-* branch and PR, and any backlog edits or queue cards before starting.>

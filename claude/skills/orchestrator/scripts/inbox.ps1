@@ -5,30 +5,42 @@ Orchestra inboxes: durable JSON work queues, one per role and project.
   -Inbox lead            <Root>\<Project>\lead-inbox.json            ids L-nnn   (orchestrator adds, lead works)
   -Inbox troubleshooter  <Root>\<Project>\troubleshooter-inbox.json  ids X-nnn   (orchestrator adds, troubleshooter works)
   -Inbox escalation      <Root>\<Project>\escalation-inbox.json      ids E-nnn   (orchestrator adds, escalation session starts and dones)
+  -Inbox coordinator     <Root>\<Project>\coordinator-inbox.json     ids C-nnn   (coordinator adds, that project's orchestrator works)
 
 File: { "next_id": <n>, "items": [ ... ] }
-Item: id, type, title, words, words_at, want, urgent, created, status (open|in_progress|done), note, updated, supersedes
+Item: id, type, title, words, words_at, want, urgent, created, status (open|in_progress|done), note, updated, supersedes,
+      asked_by (who the item exists for: user, "user via C-003", orchestrator, lead, planner, ...), from (the item(s) it came from)
+Archive: <Root>\<Project>\<inbox file stem>-archive.jsonl (e.g. lead-inbox-archive.jsonl), one relayed item per line,
+      with a "relayed" time. Written only by `relayed`; read with `list -Archive`.
 
 Types:  planner         DIRECTIVE REVIEW ASK LOG
         lead            NEW PLAN PAUSE RESUME APPROVAL STUCK DIRECTIVE ASK
         troubleshooter  INVESTIGATE ASK
         escalation      ESCALATE HEALTHCHECK ASK
+        coordinator     DIRECTIVE ASK ANSWER RESOURCE
 
 Commands (same for every inbox):
-  add       -Type .. -Title .. [-Want ..] [-Words ..] [-WordsAt ..] [-Urgent] [-Supersedes L-003[,L-004]]   (orchestrator)
+  add       -Type .. -Title .. [-Want ..] [-Words ..] [-WordsAt ..] [-Urgent] [-Supersedes L-003[,L-004]]
+            [-AskedBy user|orchestrator|lead|planner|...] [-From E-012[,P-266]]                            (orchestrator)
             prints the new id. -Supersedes closes the named items with "superseded by <new id>".
             APPROVAL needs -Words (the user's exact words); -WordsAt defaults to now.
+            -AskedBy: user when the item exists because the user asked ("user via C-nnn" for a coordinator item
+            carrying their words), else the role that raised it. -From: the item(s) this one came from.
   next      the item to work on now: urgent first, then in progress, then oldest. Prints a
             "PAUSE OPEN: ..." line first for each open PAUSE (PAUSE items are a state, never "next").
   paused    open PAUSE items, or "none"
   list      one line per item [-Status open|in_progress|done] [-Older <minutes>]
+            [-Since 'yyyy-MM-dd HH:mm'] (updated, or for archived items relayed, at or after)
+            [-AskedBy <prefix>] (e.g. user: also matches "user via C-003")
+            [-Archive] reads the archive (relayed items) instead of the live inbox
   stale     open or in-progress items not updated for -Older minutes (default 60); PAUSE excluded
-  show      -Id L-008      full item as JSON
+  show      -Id L-008      full item as JSON (looks in the archive when the item isn't live)
   start     -Id .. [-Note "done so far; next step"]                                       (worker of the inbox)
   done      -Id .. -Note "<story #n | comment #n | PR #n | Q-nnn | T-nnn | superseded by L-nnn | declined: why | done: result | PLAN note ...>"
             warns (but still saves) when the note starts with none of these
   unrelayed done items the orchestrator hasn't told the user about yet
-  relayed   -Id ..   removes a done item once it's been relayed to the user               (orchestrator)
+  relayed   -Id ..   removes a done item once it's been relayed to the user, after appending it  (orchestrator)
+                     to the archive with a "relayed" time
 
 Every command that writes takes <file>.lock (exclusive create), retries for about 5 s,
 takes over a lock older than 60 s, and releases it in finally.
@@ -40,12 +52,12 @@ param(
     [ValidateSet('add', 'next', 'paused', 'list', 'stale', 'show', 'start', 'done', 'unrelayed', 'relayed')]
     [string]$Command,
     [Parameter(Mandatory = $true)]
-    [ValidateSet('planner', 'lead', 'troubleshooter', 'escalation')]
+    [ValidateSet('planner', 'lead', 'troubleshooter', 'escalation', 'coordinator')]
     [string]$Inbox,
     [string]$Project = $env:ORCHESTRA_PROJECT,
     [string]$Root = (Join-Path $(if ($env:ORCHESTRA_DIR) { $env:ORCHESTRA_DIR } else { Join-Path $HOME 'Documents\orchestra' }) 'projects'),
     [string]$Id,
-    [ValidateSet('DIRECTIVE', 'REVIEW', 'ASK', 'LOG', 'NEW', 'PLAN', 'PAUSE', 'RESUME', 'APPROVAL', 'STUCK', 'INVESTIGATE', 'ESCALATE', 'HEALTHCHECK', '')]
+    [ValidateSet('DIRECTIVE', 'REVIEW', 'ASK', 'LOG', 'NEW', 'PLAN', 'PAUSE', 'RESUME', 'APPROVAL', 'STUCK', 'INVESTIGATE', 'ESCALATE', 'HEALTHCHECK', 'ANSWER', 'RESOURCE', '')]
     [string]$Type = '',
     [string]$Title,
     [string]$Words = '',
@@ -56,7 +68,11 @@ param(
     [string]$Note = '',
     [ValidateSet('open', 'in_progress', 'done', '')]
     [string]$Status = '',
-    [int]$Older = 0
+    [int]$Older = 0,
+    [string]$AskedBy = '',
+    [string[]]$From = @(),
+    [string]$Since = '',
+    [switch]$Archive
 )
 
 $ErrorActionPreference = 'Stop'
@@ -68,16 +84,18 @@ $cfg = @{
     lead           = @{ file = 'lead-inbox.json'; prefix = 'L'; types = @('NEW', 'PLAN', 'PAUSE', 'RESUME', 'APPROVAL', 'STUCK', 'DIRECTIVE', 'ASK') }
     troubleshooter = @{ file = 'troubleshooter-inbox.json'; prefix = 'X'; types = @('INVESTIGATE', 'ASK') }
     escalation     = @{ file = 'escalation-inbox.json'; prefix = 'E'; types = @('ESCALATE', 'HEALTHCHECK', 'ASK') }
+    coordinator    = @{ file = 'coordinator-inbox.json'; prefix = 'C'; types = @('DIRECTIVE', 'ASK', 'ANSWER', 'RESOURCE') }
 }[$Inbox]
 
 $dir = Join-Path $Root $Project
 $path = Join-Path $dir $cfg.file
 $lockPath = "$path.lock"
+$archivePath = Join-Path $dir ([IO.Path]::GetFileNameWithoutExtension($cfg.file) + '-archive.jsonl')
 $utf8 = New-Object System.Text.UTF8Encoding $false
 $timeFormat = 'yyyy-MM-dd HH:mm'
 
 # Accepted starts of a done note. The last one is for the planner's PLAN notes.
-$donePattern = '^(stor(y|ies) #\d+|comment #\d+|PR #\d+|Q-\d+|T-\d+|superseded by [PLXE]-\d+|declined: \S|done: \S|PLAN note)'
+$donePattern = '^(stor(y|ies) #\d+|comment #\d+|PR #\d+|Q-\d+|T-\d+|superseded by [PLXEC]-\d+|declined: \S|done: \S|PLAN note)'
 
 function Load {
     if (-not (Test-Path $path)) { return [pscustomobject]@{ next_id = 1; items = @() } }
@@ -90,6 +108,26 @@ function Load {
     $d = $text | ConvertFrom-Json
     $d.items = @($d.items | Where-Object { $_ })
     return $d
+}
+
+function Load-Archive {
+    if (-not (Test-Path $archivePath)) { return @() }
+    $text = $null
+    for ($i = 0; $i -lt 20; $i++) {
+        try { $text = [IO.File]::ReadAllText($archivePath, $utf8); break }
+        catch [IO.IOException] { Start-Sleep -Milliseconds 100 }
+    }
+    if ($null -eq $text) { throw "Can't read $archivePath (still in use after 2 s)" }
+    @($text -split "\r?\n" | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json })
+}
+
+# 'yyyy-MM-dd HH:mm' (also with seconds, or a date alone). Returns $null when it can't be read.
+function ParseTime([string]$s) {
+    if (-not $s) { return $null }
+    $t = [datetime]::MinValue
+    $formats = [string[]]@('yyyy-MM-dd HH:mm', 'yyyy-MM-dd HH:mm:ss', 'yyyy-MM-ddTHH:mm', 'yyyy-MM-ddTHH:mm:ss', 'yyyy-MM-dd')
+    if ([datetime]::TryParseExact($s.Trim(), $formats, [Globalization.CultureInfo]::InvariantCulture, 'None', [ref]$t)) { return $t }
+    return $null
 }
 
 function Save($d) {
@@ -174,7 +212,23 @@ function Line($it, [switch]$Age) {
     $s = ''; if ($it.supersedes) { $s = " (supersedes $($it.supersedes))" }
     $n = ''; if ($it.note) { $n = " - $($it.note)" }
     $a = ''; if ($Age) { $a = " (updated $($it.updated), $(AgeMinutes $it) min ago)" }
-    "$($it.id)$u $($it.type) [$($it.status)] $($it.title)$s$n$a"
+    # Who and where from, only on items that carry them, so older items print exactly as before.
+    $w = @()
+    if ($it.asked_by) { $w += "asked by $($it.asked_by)" }
+    if ($it.from) { $w += "from $($it.from)" }
+    if ($it.relayed) { $w += "relayed $($it.relayed)" }
+    $wt = ''; if ($w.Count -gt 0) { $wt = " ($($w -join '; '))" }
+    "$($it.id)$u $($it.type) [$($it.status)] $($it.title)$wt$s$n$a"
+}
+
+# The latest of updated and relayed, for -Since.
+function LastTouched($it) {
+    $best = $null
+    foreach ($v in @($it.updated, $it.relayed)) {
+        $t = ParseTime ([string]$v)
+        if ($t -and (-not $best -or $t -gt $best)) { $best = $t }
+    }
+    $best
 }
 
 function OpenPauses($d) {
@@ -193,6 +247,8 @@ switch ($Command) {
         if (-not $Title) { throw '-Title is required' }
         if ($Type -eq 'APPROVAL' -and -not $Words) { throw "APPROVAL needs -Words: the user's exact words" }
         $sup = @($Supersedes | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        $fromIds = (@($From | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) -join ',')
+        $who = $AskedBy.Trim()
         Edit-Inbox {
             param($d)
             $newId = '{0}-{1:D3}' -f $cfg.prefix, [int]$d.next_id
@@ -209,7 +265,7 @@ switch ($Command) {
             $item = [pscustomobject][ordered]@{
                 id = $newId; type = $Type; title = $Title; words = $Words; words_at = $at; want = $Want
                 urgent = [bool]$Urgent; created = (Now); status = 'open'; note = ''; updated = (Now)
-                supersedes = ($closed -join ',')
+                supersedes = ($closed -join ','); asked_by = $who; from = $fromIds
             }
             $d.items = @($d.items) + $item
             $d.next_id = [int]$d.next_id + 1
@@ -232,18 +288,34 @@ switch ($Command) {
         foreach ($it in $p) { PauseLine $it }
     }
     { $_ -in 'list', 'stale' } {
-        $d = Load
+        if ($Archive -and $Command -eq 'list') { $all = @(Load-Archive) } else { $all = @((Load).items) }
         $mins = $Older
         if ($Command -eq 'stale' -and $mins -le 0) { $mins = 60 }
-        $sel = @($d.items | Where-Object { -not $Status -or $_.status -eq $Status })
+        $sel = @($all | Where-Object { -not $Status -or $_.status -eq $Status })
         if ($mins -gt 0) {
             $sel = @($sel | Where-Object { $_.status -ne 'done' -and $_.type -ne 'PAUSE' -and (AgeMinutes $_) -ge $mins })
+        }
+        if ($Since) {
+            $from0 = ParseTime $Since
+            if (-not $from0) { throw "-Since '$Since' isn't a time; use 'yyyy-MM-dd HH:mm'" }
+            $sel = @($sel | Where-Object { $t = LastTouched $_; $t -and $t -ge $from0 })
+        }
+        if ($AskedBy) {
+            $sel = @($sel | Where-Object { ([string]$_.asked_by).StartsWith($AskedBy, [StringComparison]::OrdinalIgnoreCase) })
         }
         $sel = @($sel | Sort-Object @{ e = { Num $_ } })
         if ($sel.Count -eq 0) { 'none'; break }
         foreach ($it in $sel) { Line $it -Age:($mins -gt 0) }
     }
-    'show' { ConvertTo-Json -InputObject (Find (Load) $Id) -Depth 5 }
+    'show' {
+        if (-not $Id) { throw '-Id is required' }
+        $d = Load
+        $live = @($d.items | Where-Object { $_.id -eq $Id })
+        if ($live.Count -gt 0) { ConvertTo-Json -InputObject $live[0] -Depth 5; break }
+        $old = @(Load-Archive | Where-Object { $_.id -eq $Id })
+        if ($old.Count -eq 0) { throw "No item $Id in $path" }
+        ConvertTo-Json -InputObject $old[-1] -Depth 5
+    }
     'start' {
         Edit-Inbox {
             param($d)
@@ -276,6 +348,12 @@ switch ($Command) {
             param($d)
             $it = Find $d $Id
             if ($it.status -ne 'done') { throw "$Id is $($it.status), not done; only done items can be removed" }
+            # Archive first, so a relayed item is never lost (the status agent reads it with list -Archive).
+            $rec = [ordered]@{}
+            foreach ($p in $it.PSObject.Properties) { $rec[$p.Name] = $p.Value }
+            $rec['relayed'] = (Now)
+            $line = ConvertTo-Json -InputObject ([pscustomobject]$rec) -Depth 5 -Compress
+            [IO.File]::AppendAllText($archivePath, $line + "`n", $utf8)
             $d.items = @($d.items | Where-Object { $_.id -ne $Id })
             "removed $Id"
         }

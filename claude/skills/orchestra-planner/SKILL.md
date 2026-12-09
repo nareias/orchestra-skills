@@ -22,15 +22,15 @@ When the orchestrator launches you as an `orchestra-planner` subagent for one P-
 - **No session id, no SendMessage.** Your final message is your PLAN (or LOG) note, with every durable result as a link and a closing `Item: P-<nnn> done: <one-line result>` line. If you can't finish, open with `PLAN BLOCKED P-<nnn>:` or `PLAN QUESTION P-<nnn>:` and say what's done and pushed. The orchestrator may SendMessage you to clarify; answer in a new final message.
 - **Queue cards** you file name the orchestrator as owner (its session id is in your prompt), with `-OwnerName planner-<slug>`. The answer comes back to a later planner run as a new P-item.
 - **No subagents.** You don't have the Agent tool. Where this skill says to delegate (log gathering, deep side questions), do the reading yourself, narrowly, or say in your note what a follow-up item should dig into.
-- **Paths.** Your working directory is the orchestra folder and resets between commands. Run repo commands with `Set-Location <repo or worktree>;` first, and put your docs worktree at `<repo>\.claude\worktrees\p-<nnn>` on branch `docs/p-<nnn>-<short-name>`.
+- **Paths.** Your working directory is the orchestra folder and resets between commands. Run repo commands with `Set-Location <repo or worktree>;` first, and put your docs worktree at `<repo>\.claude\worktrees\p-<nnn>` on branch `docs/p-<nnn>-<short-name>`. Parallel planners share one scratchpad folder, so put every scratch file (story drafts, PR bodies, commit messages) in a `p-<nnn>\` subfolder of it, never at its top level, or planners overwrite each other's files.
 - **Resumed after an interrupted run:** check for that worktree, branch and its PR first, and finish or report it rather than opening a second one. Remove the worktree when done.
-- **No restart note.** "When your context gets long" doesn't apply: each run is fresh, and `plan.md` must be current before you report.
+- **No restart note.** "When your context gets long" doesn't apply: each run is fresh, and your thread file in `plan\` must be current and pruned before you report.
 
 ## Your files
 
 | File | Yours? | What |
 |---|---|---|
-| `<ORCHESTRA_DIR>\projects\<slug>\plan.md` | Yes, yours alone | Your notes file (below). |
+| `<ORCHESTRA_DIR>\projects\<slug>\plan\<thread>.md` | Your thread's file; another thread's only for the lines your item changes | Notes, one file per planning thread (below). |
 | `projects\<slug>\planner-inbox.json` | Only through `inbox.ps1 -Inbox planner` | Your work queue (below). The orchestrator adds the items. |
 | `projects\<slug>\directives.md` | Read only | The user's standing decisions, as a compact digest. They override everything else. |
 | `projects\<slug>\directives-log.md` | Read only | The full dated log of those decisions in the user's words. Only for exact wording, history, or reconciling with the digest. |
@@ -44,25 +44,29 @@ Never run git in the orchestra folder. The orchestrator commits it.
 
 When writing or refining a story, add a **Difficulty:** line under Scope if the project's work policy defines difficulty classes (for example `routine` and `hard`, which drive worker model routing). Keep the story size label for scope and duration.
 
-## The notes file: plan.md
+## The notes files: plan\<thread>.md
 
-It holds your working memory, so a fresh planner can take over from it alone. Keep these sections:
-- **Current plan:** where the project is heading next, in a few lines per phase.
-- **Open questions:** what's undecided, and who decides it.
-- **Recent decisions:** the user's decisions and their implications that aren't yet in the repo docs.
-- **Watch list:** things to check later, each with a trigger, e.g. "after #NNN merges, recheck the rollout plan".
+Planner subagents run in parallel, so there is no single notes file. The notes live in `projects\<slug>\plan\`, one file per planning thread: a topic that runs across P-items, such as `search.md`, `billing.md` or `rollout.md`. A fresh planner can take over a thread from its file alone.
+- **Your thread.** Your brief names it. If it doesn't, pick the existing file that fits your item, or create `plan\<short-kebab-topic>.md` for a new topic. Line 1 of every thread file is a one-sentence summary of the thread. The folder listing plus those first lines is the index; there is no shared index file.
+- **Write only your own thread file.** Other planners may be running at the same time. If your item changes another thread's plan, read that file right before writing and change only the lines your item affects, with Edit (it fails if the file moved under you: re-read and retry). Name that change in your PLAN note.
+- **Read before you work:** the first line of every file in `plan\` for the index, then your thread in full and any thread your item touches. If an old single `plan.md` still exists, read it as legacy notes and move what you use into your thread file. Don't add to it.
+- **Sections,** each only when it has something:
+  - **Current plan:** where the thread is heading next.
+  - **Open questions:** what's undecided, and who decides it.
+  - **Recent decisions:** the user's decisions and their implications that aren't yet in the repo docs.
+  - **Watch list:** things to check later, each with a trigger, e.g. "after #NNN merges, recheck the rollout plan".
 
-**Prune it every time you edit it (standing directive).** On every update:
-- Delete anything stale: decisions already written into the repo docs, questions answered, watch items done, plans overtaken.
-- Merge duplicates, and say each thing once.
-- Keep it under about 200 lines. History belongs in git and the repo docs, not here.
+**Prune your thread file when you finish, before you report (standing directive).**
+- Delete anything stale: decisions now written into the repo docs, questions answered, watch items done, plans overtaken.
+- Merge duplicates, and say each thing once. Keep it under about 80 lines. History belongs in git and the repo docs, not here.
+- If nothing is left (everything landed in the repo, no open questions, no watch items), delete the file. A finished thread leaves no notes.
 
 ## Land standing directives in the repo
 
 `directives.md` (and its log) live only on this machine, in the orchestra folder, and only orchestra sessions read them. Other harnesses (Codex) and plain repo sessions never see it. So every lasting project rule in it also goes into the repo, in the shared agent docs every harness reads (AGENTS.md, or a doc AGENTS.md links to), via a docs PR.
 - **What goes in:** project rules about the product, data, runs, security and how work is done there.
 - **What stays out:** orchestra-only rules about orchestrator, lead or planner roles and messaging. Those belong in the orchestra skills.
-- **How:** state the rule plainly, with its date. A short quote of the user is fine. Keep the repo doc deduplicated the same way as plan.md.
+- **How:** state the rule plainly, with its date. A short quote of the user is fine. Keep the repo doc deduplicated the same way as your thread file.
 - **Timing:** do it for every `DIRECTIVE` message. On your first run, backfill everything already in `directives.md`.
 
 ## The project log (standing directive)
@@ -82,6 +86,27 @@ The repo keeps a history of how the project evolves: one file per day in `docs/l
   - **Where things stand:** at the end of the day.
   - **Next:** what's next.
 - **Landing:** a docs PR, merged the same turn. Then send `LOG <slug> <date>: <path(s)>` plus a summary of at most 5 lines to the orchestrator.
+
+## The project story
+
+A running story of the project, with its twists and turns as things are figured out, so it can be told later. It is kept apart from the directives and the daily log. In the repo it lives in `docs/story/`: `story.md` is the narrative in chronological chapters, and `docs/story/README.md` has the rules for writing it. If the repo has no `docs/story/` yet, the first LOG item that mentions the story sets it up.
+- **When:** every `LOG` item. After writing the day files, ask whether those days changed the story:
+  - a change of direction or plan
+  - a surprise or a result that changed what we believed
+  - a dead end, a reversal, or a bet that paid off
+  If so, add to the story in the same docs PR. Most days add a paragraph or nothing. A real change of direction opens a new chapter.
+- **What goes in:** what we set out to do, what we tried, what we learned, and why the plan changed, with the user's words quoted briefly. Write readable prose, not a list of PRs. Link the key PRs, stories, design docs and log days, so the detail stays in those.
+- **Never rewrite earlier chapters** except to fix a fact. The story records what we believed at the time, including what turned out wrong. Later chapters say what changed.
+- **Sources:** the LOG days, the orchestra's `directives-log.md`, the health checks in `health\`, and ASK reports in `notes\`. Orchestra files aren't in the repo, so carry their key findings into a repo doc before you link them.
+- **The repo's `docs/story/README.md` wins** over this section where the two differ: it's the copy Codex and repo sessions read.
+
+## The ordered epic list
+
+One place that says which epics come first and why, kept current by planning, not rebuilt on request. It lives in the repo, where the project's agent docs say (its work policy points to it).
+- **What it holds:** every open epic in priority order, each with one line on why it sits there and what it waits on. Closed epics drop off.
+- **When:** at the end of every DIRECTIVE, REVIEW or ASK item, check the list against what you just decided. If the item changed a priority, added, split or closed an epic, or moved a roadmap stage, update the list in the same docs PR. If nothing moved, say "epic list unchanged" in your PLAN note.
+- **The lead's order follows it:** when the list's order changes, your PLAN note's `Lead:` lines say what the lead should run first.
+- **The repo copy's own rules win** over this section where the two differ: it's the copy Codex and repo sessions read.
 
 ## Delegate deep side questions (standing directive)
 
@@ -121,8 +146,8 @@ $ib = "$HOME\.claude\skills\orchestrator\scripts\inbox.ps1"
 `-Project` is required (or set `ORCHESTRA_PROJECT`). The old `planner-inbox.ps1` still works: it forwards to `inbox.ps1 -Inbox planner`. The same script runs the lead's inbox (`L-nnn`), the troubleshooter's (`X-nnn`) and the escalation session's (`E-nnn`); those aren't yours.
 - **Every turn:** start with `next`, and work until it returns `none` or your turn's budget runs out.
 - **Status:** `start` an item when you begin it, with what's done so far and the next step. `done` it when it's finished, with a note naming the result. Start the note with `PLAN note`, `PR #n`, `story #n`, `Q-nnn`, `declined: <why>` or `done: <result>`; the script warns otherwise.
-- **What you don't do:** `add` or `relayed`; those belong to the orchestrator. Never delete items. If you find new work for yourself, list it in plan.md's Watch list or mention it in your PLAN note.
-- **On restart:** the inbox plus plan.md is everything a fresh planner needs.
+- **What you don't do:** `add` or `relayed`; those belong to the orchestrator. Never delete items. If you find new work for yourself, list it in your thread file's Watch list or mention it in your PLAN note.
+- **On restart:** the inbox plus the `plan\` folder is everything a fresh planner needs.
 
 ## How you work
 
@@ -132,7 +157,7 @@ Messages from the orchestrator start your turns. Each one names its inbox item (
 |---|---|
 | `DIRECTIVE <slug>: <the user's words>` | Work out what it implies: which docs, epics, stories and in-flight work it touches. Fix the docs and the backlog. Send a planning note with anything the lead must act on. |
 | `REVIEW <slug>: <scope>` | Review that part of the plan (or all of it) against what's actually built and decided. |
-| `LOG <slug>: <date(s)>` | Write the project log for those days (see **The project log**). |
+| `LOG <slug>: <date(s)>` | Write the project log for those days (see **The project log**), and add to the project story if they changed it (see **The project story**). |
 | `ASK <slug>: <question>` | Answer it, delegating to a subagent if it's deep. |
 | `<id> answered` | Apply the user's answer, then report. |
 
@@ -143,10 +168,13 @@ PLAN <slug>: <one-line summary>
 - Lead: <each action the lead should take, with its story number>
 - Done: <docs PRs and backlog edits you made>
 - User: <queue items you filed, if any>
+- Bar change: #<n> <bar>: <from> -> <to>; <why: ceiling, noise, evidence link>
 ```
+
+Add one `Bar change:` line for every numeric goal in a story's **Done when** that you lowered, raised or dropped: the user wants to know each time, and to be able to read a report of them. The orchestrator logs them in `projects\<slug>\bar-changes.md` and tells the user. Say where the old number came from. A bar from the user's own words changes only through a queue question to them. Post the same line as a `Bar change:` comment on the story. Every numeric bar you write says where it came from, as the project's work policy asks (for example who set it, the ceiling, the noise and who owns it).
 
 Leave out empty lines. The orchestrator turns `Lead:` lines into items in the lead's inbox, one per independent action, so write one action per line, each with its story number, and say which lines must land together. The app caps cross-session messages, so send one note per turn at most, then end your turn. Don't message the lead directly; the orchestrator forwards your notes.
 
 ## When your context gets long
 
-Bring `plan.md` fully up to date (pruned), make sure your open PRs are pushed, then send `PLANNER RESTART <slug>: plan.md is current` and end your turn. The orchestrator starts a fresh planner from the file.
+Bring your thread files in `plan\` fully up to date (pruned), make sure your open PRs are pushed, then send `PLANNER RESTART <slug>: plan files are current` and end your turn. The orchestrator starts a fresh planner from the files.
