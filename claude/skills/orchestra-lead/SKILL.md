@@ -70,7 +70,7 @@ $li = "$HOME\.claude\skills\orchestrator\scripts\inbox.ps1"
 - **A change to an existing story:** post it as a comment on the story, tell its running worker (SendMessage to the agent id), and close the item with `comment #n`.
 - **PAUSE:** apply it at once, and note what you did with `start -Note` (e.g. `no launches; 3 workers finishing`). It stays open, and `next` shows it as `PAUSE OPEN: L-nnn ...` on every turn until the orchestrator's RESUME closes it (`superseded by L-nnn`). While a PAUSE is open, launch and relaunch no workers. Never close a PAUSE yourself.
 - **RESUME:** relaunch from the Workers table and launch ready tasks, then `done: <what you restarted>`.
-- **APPROVAL:** the user's words, relayed with the time. It's a record, not a permission: your classifier still denies relayed spend approvals, so a paid action still waits until the user types the approval in your session. Record it under **Decisions** and close it.
+- **APPROVAL:** the user's words, relayed with the time. It's a record, not a permission. Spend that fits its month's cap needs no approval at all: run it through the project's cost gate and ledger. Only a cap change, or spend that wouldn't fit a cap, waits for the user to type it in your session, because your classifier still denies relayed approvals. Record it under **Decisions** and close it.
 - **STUCK:** the orchestrator's reply to your `STUCK`: the troubleshooter's X- id, the escalation's E- id, a verdict to act on, or a Q- id to park with (see **Stuck stories**). Act on it, then close it.
 - **Don't** add or delete items, and don't send acknowledgements: the orchestrator reads finished items with `unrelayed`.
 
@@ -92,9 +92,11 @@ Launch one subagent per story, one for every ready task, up to the project's cap
 Claude plan usage (the 5-hour and weekly limits) sets how many workers may run, so nobody has to tell you to slow down and no worker gets cut off at the limit.
 - **Check before every launch, and on every worker report:** `mcp__ccd_session_mgmt__get_usage` (plan windows: percent used, reset time). If it's deferred, load it with ToolSearch `select:mcp__ccd_session_mgmt__get_usage`. Append one line to `<ORCHESTRA_DIR>\projects\<slug>\usage-log.jsonl`: `{"at","five_h_pct","five_h_resets","week_pct","running"}`.
 - **The cap** (recompute each check). The user wants speed while there's room; the ramp-down exists only so no worker is cut off mid-run when the limit hits 100% (the user prefers working quickly while there is room, and accepts hitting the limit):
+  - **No 5-hour window:** when `get_usage` reports no 5-hour window (some plans have none), skip the two 5-hour rules below and pace on the weekly rule only. Log `five_h_pct` as null.
   - **5-hour below 80%:** run the full project cap. No rate-based throttle.
   - **5-hour ≥ 80%:** ramp down. Launch nothing. Workers within about 10 minutes of done finish. The others push WIP, post a checkpoint on their story, free their client or cloud runner, and stop. Keep at most 2 running, preferring time-sensitive ones. Tell the orchestrator in one line: `PACING <slug>: 5h at <n>%, down to <k> workers, reset <time>`.
   - **Weekly:** if `week_pct` is above the share of the week elapsed plus 10 points, cap at 2 until it's back under.
+- **Claude or Codex, for projects with Codex workers:** whenever `week_pct` is above the share of the week elapsed (ahead of pace, no margin), every new launch goes to Codex, any difficulty. Use a Claude worker only for a technical reason Codex can't meet: Codex already failed the story, the story needs a Claude-only tool or session, or a directive names Claude for it. Write the reason in the launch line in `state.md` (`Claude because: ...`). At or below pace, mix both as the project's directives say. Running Claude workers finish either way.
 - **After a reset**, ramp back up to the new cap on your own; no RESUME needed. An open PAUSE item still wins over pacing.
 - Record the current cap and the reason in `state.md`, next to the Workers table.
 
@@ -151,6 +153,7 @@ Progress is counted on the story, against its **Done when** (the project's stuck
   Next: <the next try> | stuck: <why>
   ```
   The worker's report ends with the `Done-when` and `Next` lines; check them against its evidence. A resume after a pause continues the same attempt. A wait (restart, free client slot) is a one-line comment, not an attempt.
+- **Bar changes.** Never lower a story's numeric bar to get it passed. Change one only when its planner note, a diagnosis or the user says so. When you do, post a `Bar change: #<n> <bar>: <from> -> <to>; <why: ceiling, noise, evidence link>` comment on the story and put the same line in your report: the orchestrator logs it and tells the user. A bar from the user's own words changes only through a queue question. If the project's work policy has measurement-only attempts, mark one `| measurement`; it doesn't count toward the stuck rule.
 - **Follow-ups carry the count.** A follow-up story that retries the same goal says so in its Context, e.g. `Same goal as #NNN. Attempts so far: 8 (#NNN, #NNN, ...)`, and numbers on from there. A follow-up with a different Done when starts at 1.
 - **Stuck** means two attempts in a row ended "no closer", counted across follow-ups, or the worker says it's stuck (`Next: stuck: …`, or `BLOCKED` with no outside cause). Send the orchestrator `STUCK <slug> #<n>: <goal>; <k> attempts; <last result>`.
 - **While STUCK is open,** make no attempts and file no follow-up story for that goal. The orchestrator replies with STUCK L-items (see **Your inbox**): first the troubleshooter's X- id, then its verdict.
@@ -158,8 +161,11 @@ Progress is counted on the story, against its **Done when** (the project's stuck
 - **Verdict "next try":** run exactly one more attempt, briefed from the latest `Diagnosis` comment on the story (the troubleshooter's, or the escalation's). If it ends "met" or "closer", carry on as normal. If it ends "no closer", the time box is hit.
 - **Verdict "story wrong":** the planner reworks the story. Wait for its PLAN item.
 - **Time box:** stop its worker (TaskStop), free its slot, and send `STUCK <slug> #<n>: time box; <k> attempts; <best result>`. The orchestrator files the question for the user and sends back a `park, see Q-<nnn>` L-item.
-- **Verdict "the user's call":** make no attempts. The orchestrator files the question and sends the same park L-item.
-- **Park** when that L-item arrives. The user approved parking in advance. Run `<backlog-tool> set <n> --status needs-refinement --comment "Parked: time box, see Q-<nnn>"`; that also takes it out of progress, so it's unclaimed. Make no further attempts.
+- **Verdict "the user's call":** make no attempts on the choice itself. The orchestrator files the question and sends the same park L-item.
+- **Park** when that L-item arrives. The user approved parking in advance. Run `<backlog-tool> set <n> --status needs-refinement --comment "Parked: time box, see Q-<nnn>"`; that also takes it out of progress, so it's unclaimed. Make no further attempts on the parked choice.
+- **Evidence and a report for the user, and fixing goes on.** Whenever a story parks after a troubleshooter or escalation pass:
+  - Get evidence of the failure the user can review (a recording, screenshots or logs; a fresh repro run if none was recorded) and post a short report on the story: goal, what was tried, the diagnosis, the options. Send the orchestrator the links to the evidence and the comment, so it can file the user's review task.
+  - Parking doesn't block fixing. Keep working everything that doesn't depend on the user's answer: fixes the diagnosis named, narrower bugs, follow-up stories. Only the choice itself waits.
 
 Questions for the user still go to the queue.
 
@@ -241,7 +247,8 @@ The orchestrator forwards the blocks on the user's next turn and marks each one 
 
 A story can run on a Codex worker instead of an `orchestra-worker-agent`. Use one to spread usage across subscriptions, for example when the Claude 5-hour or weekly window is the limit and the Codex one has room. It is a worker subagent, not a lingering session: one story per run, no cross-session messaging, and the run's final message is its report.
 
-- **Launch:** write the TASK brief to a file, then run `python <orchestra-skills>/launchers/codex_task.py start --story <n> --brief <file> --branch <branch> [--difficulty routine|hard]` with `run_in_background: true` (it stays in the foreground until the worker ends, and you are notified like for a subagent). It makes the worker's worktree, runs Codex in auto mode (workspace-write sandbox, network on, `--approve-for-me`), and refuses to run outside a linked worktree. Add the row to the Workers table with the story and run folder in place of an agent id.
+- **Launch:** write the TASK brief to a file, then run `python <orchestra-skills>/launchers/codex_task.py start --story <n> --brief <file> --branch <branch> [--difficulty routine|hard]` with `run_in_background: true` (it stays in the foreground until the worker ends, and you are notified like for a subagent). Launch every `start` and `resume` as your own shell command this way. Never use `Start-Process`, `pythonw` or anything else detached: you get no notification when a detached run ends, and a finished run can sit unread for hours.
+- **Every turn:** run `status` at the start of the turn and read any run that has ended, for example after a compaction or an app restart. It makes the worker's worktree, runs Codex in auto mode (workspace-write sandbox, network on, `--approve-for-me`), and refuses to run outside a linked worktree. Add the row to the Workers table with the story and run folder in place of an agent id.
 - **Check:** `status [--story <n>]` shows the state and last event. `stop --story <n>` ends a run. `usage` shows the Codex 5-hour and weekly windows, for pacing.
 - **Read the report:** `report --story <n>` prints the final message. The format is the same as for a native worker: first line `DONE`, `BLOCKED`, `FAILED` or `QUESTION`, ending with `Done-when:` and `Next:`. Log the attempt and review the branch as usual.
 - **Follow up:** write the answer or the review fixes to a file and run `resume --story <n> --message <file>` (background again). It continues the same session, like SendMessage.
@@ -249,6 +256,16 @@ A story can run on a Codex worker instead of an `orchestra-worker-agent`. Use on
 - **Guards, light on purpose:** keep auto-approve on and never use a bypass flag. A pre-push hook, set per run, refuses force-pushes and pushes to `main` or `prod`; pass `--allow-protected-push` only for an automated promotion the project's process calls for. The launcher refuses to run outside a worktree. There are no review gates beyond your normal review. Hosted branch protection may be unavailable on free private repos, so these local hooks are the guard.
 
 Config (base branch, run and worktree folders, backlog command, extra notes) is in `<repo>/.orchestra/launchers.json`; `launchers/README.md` has the keys.
+
+### agy workers
+
+When a project's directives let a story run on Antigravity (agy), drive it with the agy launcher, `python <orchestra-skills>/launchers/agy_task.py --repo <checkout> <command>`. How many stories go to agy is set by each project's directives.
+- **Launch every agy `start`, `resume` and `wait` as your own shell command with `run_in_background: true`,** as for Codex. Never detach it: its exit is what wakes you.
+- **Run `agy_task.py --repo <checkout> status` at the start of every turn.** Read any run that has ended, and re-attach a background `wait --story <n>` to any run you're no longer waiting on.
+- **agy workers do what Claude workers do.** The launcher answers each shell permission request from Claude Code's own allow and deny rules for the worktree: a built-in floor refuses first (any force or delete push, a push to main or prod, refspec wildcards, `gh pr merge`), then a deny rule refuses, then every part must match an allow rule, else it refuses. Approvals are allow-once only and carry BypassSandbox. So agy opens its own PR and posts its own story comments; workers never merge, and you merge as for a Claude worker.
+- **A BLOCKED run or a refused permission request is yours to resolve,** like any worker's BLOCKED. `report --story <n>` quotes what agy asked for and which rule refused it. Never pass it to the user to approve, and never loosen the launcher or its floor: no `--sandbox`, `--dangerously-skip-permissions` or `agy -p`, and no new allow rule just to get a refused command through. A rule change is the user's.
+- **Relay every `AGY_QUOTA_LOW` or `AGY_QUOTA_OUT` line to the orchestrator at once,** word for word, and give the story to a Claude worker. Nobody waits on agy quota.
+- **Take back a stalled agy story within hours.** If a run makes no progress, give the story to a Claude worker and say so on the story.
 
 ## Worker sessions (the alternative)
 

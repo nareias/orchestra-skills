@@ -24,7 +24,10 @@ Reference files, in `$HOME\.claude\skills\orchestrator\references\`:
 - `briefs.md`: model, effort and folder settings and brief templates. Read it before starting any session.
 - `state-template.md`: the template for a new project's `state.md`.
 
-`queue.ps1` means `powershell -NoProfile -File $HOME/.claude/skills/orchestrator/scripts/queue.ps1`. `$ib` means `$HOME\.claude\skills\orchestrator\scripts\inbox.ps1`, called in-process with `&` (which keeps quotes intact) and an `-Inbox planner|lead|troubleshooter|escalation` argument. `-Project` is required (or set `ORCHESTRA_PROJECT`). The old `planner-inbox.ps1` still works and forwards to `inbox.ps1 -Inbox planner`.
+`queue.ps1` means `powershell -NoProfile -File $HOME/.claude/skills/orchestrator/scripts/queue.ps1`. `$ib` means `$HOME\.claude\skills\orchestrator\scripts\inbox.ps1`, called in-process with `&` (which keeps quotes intact) and an `-Inbox planner|lead|troubleshooter|escalation|coordinator` argument. `-Project` is required (or set `ORCHESTRA_PROJECT`). The old `planner-inbox.ps1` still works and forwards to `inbox.ps1 -Inbox planner`.
+- **Every `add` says who asked** (the status agent reads it). Use `-AskedBy user` when the item exists because the user asked, and `-AskedBy 'user via C-nnn'` for a coordinator item carrying their words. Otherwise give the role that raised it: `orchestrator`, `lead`, `planner`, `troubleshooter` or `escalation`.
+- **Add `-From <id>[,<id>]`** when the item came from another, e.g. a P-item from E-012, or an L-item from P-266.
+- **`relayed` archives the item** to `projects\<slug>\<inbox>-archive.jsonl` before removing it. `list -Archive` reads the archive.
 
 ## On load
 
@@ -34,10 +37,12 @@ Reference files, in `$HOME\.claude\skills\orchestrator\references\`:
 3. Read `registry.md` and the `state.md` of every active project. Check each registered session not already marked archived with `get_session`, and fix anything stale. Don't use `list_sessions` for this: it returns every session the user has and fills your context.
 4. Note each project's specialist mode in `registry.md` and run **Recovery** for every role in subagent mode (see **Specialist dispatch**).
    - Read each project's escalation line in `registry.md`: `escalation: session <id>` or `escalation: none`. For a session, check with `get_session` that it's alive and that its last turn ended with `CLEARING:` (see **Escalation session**). If it's archived or gone, set the line to `escalation: none`.
+   - Read the `status:` line in `registry.md` and check that session with `get_session` (see **Status agent**).
    - Read each project's `health-checks.md`. If the last check is 7+ days old, or there is none, remind the user in your status (see **Weekly health check**).
 5. Forward anything waiting in a project's `relay.md` (see **Relay**).
    - Re-create every job in each project's `crons.md` with CronCreate. Session crons die with the session that made them, so the files are their only record. When you create or change a recurring cron, write it there too.
    - Other orchestrators (Codex) may have worked in this folder since your context was written. Trust the files and `queue.ps1 count`, not your memory of them.
+   - Work anything open in each project's coordinator inbox (`& $ib -Inbox coordinator -Project <slug> next`) and rewrite its `summary.md` (see **Coordinator**).
 6. Give the user a short status:
    - active projects and who leads each, with the GitHub check (see **Status updates**)
    - finished inbox items not yet relayed (`& $ib -Inbox lead unrelayed`, and the same for `planner`, `troubleshooter` and `escalation`) and stale L-items
@@ -54,6 +59,7 @@ Reference files, in `$HOME\.claude\skills\orchestrator\references\`:
 | Planner | Opus 5.5 · high | One per project. Keeps the roadmap, docs and backlog coherent, and works out what each of the user's decisions implies. Returns or sends you `PLAN` notes. Never builds. Skill: `orchestra-planner`. Subagent mode: agent `orchestra-planner`, one run per P-item; session mode: one long-running session. |
 | Worker session (alternative) | Sonnet 5.5 · medium | A long-lived session taking tasks from its lead by message. Started only when a lead explicitly asks with `START REQUEST`, and for one-offs. Skill: `orchestra-worker`. |
 | Troubleshooter | Opus 5.5 · xhigh (subagent) / high (session) | A fresh second opinion on a stuck story: diagnoses it from the story and its attempt log, posts a `Diagnosis` comment, never builds. Skill: `orchestra-troubleshooter`. Subagent mode: agent `orchestra-troubleshooter`, a new run per X-item; session mode: one long-running session that clears its context after each item. |
+| Status agent | Sonnet 5.5 · medium | One per orchestrator, `status-<slug>`, working in `<ORCHESTRA_DIR>\status`. The user asks it for updates. It tells them what changed since their last update, leaves out what it already told them, and tracks their own asks in `user-asks.md`. It is read-only apart from its told log, its marker and `user-asks.md`, and it passes their requests to you as `USER via status:`. Skill: `orchestra-status`. |
 | Escalation | Fable 5.2 · high (the user starts it) | One long-running session per project, `escalation-<slug>`. Takes ESCALATE items (a deeper diagnosis after a troubleshooter's `escalate` verdict) and HEALTHCHECK items (the weekly health check). Never builds; reports to you only, never to the lead. Its context is cleared after each item. Skill: `orchestra-escalation`. |
 
 Subagent workers replaced worker-session pools (the user's directive in `projects\<slug>\directives.md`): the app caps how many cross-session messages a session can send in a burst, and the lead, which sent the most, got stuck. Subagents don't use cross-session messaging. The user chose to keep them. The pool path stays documented in `briefs.md` and the lead's `references\worker-sessions.md`, for a lead's `START REQUEST`.
@@ -62,10 +68,10 @@ Subagent workers replaced worker-session pools (the user's directive in `project
 
 When starting or resuming an active project, give the lead current priorities and have it reconcile workers and fill its slots from the ready backlog. The lead owns dispatch whenever a slot opens. Route changes in priority or blockers through the inbox. If a lead is idle while eligible work is waiting, resume it through the established workflow, subject to an open PAUSE and runtime availability.
 
-**Check live state before you report or act on a session's status** (the user wants accurate, up-to-date status, not a stale notice). Notices about other sessions can arrive late. Before telling the user a session is stopped, running or waiting, or scheduling around it, call `get_session` and compare `lastActivityAt` and `isRunning` with the current time (`Get-Date`). A usage-limit or error notice names a reset time: if that time has passed, resume the session at once. Never schedule a wait for a reset without first checking it is still ahead. The same goes for runs, pods and queue cards: read the current status, not your memory or an old notice.
+**Check live state before you report or act on a session's status** (the user wants accurate, up-to-date status, not a stale notice). Notices about other sessions can arrive late. Before telling the user a session is stopped, running or waiting, or scheduling around it, call `get_session` and compare `lastActivityAt` and `isRunning` with the current time (`Get-Date`). A usage-limit or error notice names a reset time: if that time has passed, resume the session at once. Never schedule a wait for a reset without first checking it is still ahead. The same goes for runs, cloud jobs and queue cards: read the current status, not your memory or an old notice.
 
 - **Any project:** more than one task, or anything that needs review and integration. Start a lead, even when it's the only project. It runs its own workers.
-- **A read-only question about something broken that no story or role owns** (a cross-cutting failure, something the user noticed, "why did this happen?"): a troubleshooter **ASK** item. Add it with `& $ib -Inbox troubleshooter add -Type ASK -Title '<the question>' -Want '<the evidence to start from; what answer you need>'` and dispatch it as **Specialist dispatch** says (in session mode, send `ASK <slug> X-<nnn>`). You may launch these on your own, with no STUCK from the lead. When it reports, relay the answer to the user in a few lines; if it says a fix or a live run is needed, route that to the lead or a one-off worker.
+- **A read-only question about something broken that no story or role owns** (a cross-cutting failure, something the user noticed, "why did this happen?"): a troubleshooter **ASK** item. Add it with `& $ib -Inbox troubleshooter add -Type ASK -Title '<the question>' -AskedBy <user|orchestrator> -Want '<the evidence to start from; what answer you need>'` and dispatch it as **Specialist dispatch** says (in session mode, send `ASK <slug> X-<nnn>`). You may launch these on your own, with no STUCK from the lead. When it reports, relay the answer to the user in a few lines; if it says a fix or a live run is needed, route that to the lead or a one-off worker.
 - **A small one-off:** one self-contained change, or an investigation that will probably end in a fix or needs live runs or long-running processes. Start one worker whose brief carries the task in `TASK` format, with you as `Report to`. Make "Done when" include how the change lands, e.g. "committed on the current branch".
   - When it reports, relay the result to the user in a few lines.
   - Don't review its diff yourself. If it needs review, it needed a lead.
@@ -144,7 +150,7 @@ Implementation workers stay with the lead in both modes.
 5. **Follow-ups** on the same item (the user wants a change to a PLAN note, or you need it clarified): SendMessage the agent id. Every new X-item gets a fresh troubleshooter, never a resumed one. That's the second-opinion design.
 
 Limits:
-- At most one planner subagent per project at a time, since `plan.md` has one writer. Queue other P-items until it reports.
+- **Planners run in parallel by default; never queue a P-item just because another planner is running.** Planner subagents for unrelated P-items run in parallel: no arbitrary limits that slow work. Give each one its thread file, `plan\<thread>.md`, and tell it which others are running and on which threads. Each writes only its own thread file and prunes it before it reports. Two items on the same thread don't run at once. Queue a P-item only when it depends on another one's result or would edit the same docs or stories.
 - Troubleshooters run one per X-item and may overlap.
 - Use the Agent tool only for P- and X-items (troubleshooter ASKs included) and small lookups (see **Who gets the work**). Implementation stays with the lead.
 
@@ -160,7 +166,7 @@ Background subagents end with your session. After a restart, on load, for each r
 ### Cutover (session to subagent mode)
 
 Do the troubleshooter first. Move the planner after a few X-items look right.
-1. Ask the old session to finish or checkpoint its current item and take no new ones. For the planner, that also means `plan.md` is current and its PRs are pushed. Wait for its done note or checkpoint.
+1. Ask the old session to finish or checkpoint its current item and take no new ones. For the planner, that also means its thread files in `plan\` are current and its PRs are pushed. Wait for its done note or checkpoint.
 2. Its in-progress items stay in the inbox with their ids. Relaunch them under **Recovery**.
 3. Open queue cards owned by the old session: edit their owner to your own session id, keeping their ids. `queue.ps1 reassign` moves every card in the project, so don't use it here. Answers then come to you, and you turn each into a new P-item.
 4. Write the mode line in `registry.md`, then commit.
@@ -177,12 +183,12 @@ Do the troubleshooter first. Move the planner after a few X-items look right.
 
 ## Planner
 
-There is one planner per project, because a lead running eight workers has no room to step back. It runs the `orchestra-planner` skill, and its notes file is `projects\<slug>\plan.md`. In session mode, start it on the user's turn with the planner brief in `briefs.md`, and record it in `registry.md`. In subagent mode, every "send the planner `<TYPE> <slug> P-nnn: ...`" below means: dispatch that P-item (see **Specialist dispatch**), and its PLAN or LOG note arrives as the subagent's report. `PLANNER RESTART` doesn't happen in subagent mode.
+There is one planner per project, because a lead running eight workers has no room to step back. It runs the `orchestra-planner` skill, and its notes are one file per planning thread in `projects\<slug>\plan\`. In session mode, start it on the user's turn with the planner brief in `briefs.md`, and record it in `registry.md`. In subagent mode, every "send the planner `<TYPE> <slug> P-nnn: ...`" below means: dispatch that P-item (see **Specialist dispatch**), and its PLAN or LOG note arrives as the subagent's report. `PLANNER RESTART` doesn't happen in subagent mode.
 - **The planner's inbox:** the planner's jobs live in `projects\<slug>\planner-inbox.json`, managed only with `& $ib -Inbox planner ...`.
   - **Add every job before messaging:**
-    `& $ib -Inbox planner add -Type DIRECTIVE|REVIEW|ASK|LOG -Title '...' -Words '<the user''s words>' -Want '...' [-Urgent]`
+    `& $ib -Inbox planner add -Type DIRECTIVE|REVIEW|ASK|LOG -Title '...' -Words '<the user''s words>' -AskedBy user -Want '...' [-From E-012] [-Urgent]`
     It prints the new id. Then send the message naming it (`DIRECTIVE <slug> P-012: ...`). Messages can be lost, but the inbox survives.
-  - **Done items stay until the user hears about them.** When a PLAN or LOG note arrives, run `& $ib -Inbox planner unrelayed`. Tell the user about each item listed, then remove it with `& $ib -Inbox planner relayed -Id P-012`. Also check `unrelayed` whenever you brief the user.
+  - **Done items stay until the user hears about them.** When a PLAN or LOG note arrives, run `& $ib -Inbox planner unrelayed`. Tell the user about each item listed, then remove it with `& $ib -Inbox planner relayed -Id P-012` (it moves to the archive). Also check `unrelayed` whenever you brief the user.
   - **Other commands:** `list` shows the planner's backlog; `next` and `show` read it.
 - **Every new standing decision of the user's:** record it first, in two steps:
   1. Append the user's words to the top of `directives-log.md`, under today's date. Never edit or drop older entries.
@@ -195,7 +201,8 @@ There is one planner per project, because a lead running eight workers has no ro
   - Turn its `Lead:` lines into PLAN items in the lead's inbox: one item per independent action, grouping lines that land together. Each item names its story number. Keep the planner's wording in `-Want`. Then send the lead one message with one `L-nnn PLAN: <title>` line per item.
   - Tell the user the summary in a line or two.
   - Its `User:` items are already in the queue.
-- **`PLANNER RESTART`:** start a fresh planner with the same brief (it picks up from `plan.md` and `planner-inbox.json`), then offer to archive the old one.
+  - **`Bar change:` lines** (in a PLAN note, a troubleshooter or an escalation report): add one row per line to `projects\<slug>\bar-changes.md`, newest first, and tell the user each one in a line. The user wants to know every time a goal number is lowered, and to be able to read a report of them. A troubleshooter's proposal is logged as proposed; the planner's edit as applied.
+- **`PLANNER RESTART`:** start a fresh planner with the same brief (it picks up from `plan\` and `planner-inbox.json`), then offer to archive the old one.
 - Don't do planning yourself. Pass it to the planner, the same way you pass building to the lead.
 
 ## The lead's inbox
@@ -205,17 +212,17 @@ Every instruction you give a lead is an item in `projects\<slug>\lead-inbox.json
 
   | Type | When | Example |
   |---|---|---|
-  | NEW | work for the lead | `& $ib -Inbox lead add -Type NEW -Title '#NNN: suite on a cloud runner' -Words '<the user''s words>' -Want '<what done looks like>'` |
-  | PLAN | one action from a planner `PLAN` note's `Lead:` lines (see **Planner**) | `& $ib -Inbox lead add -Type PLAN -Title '#NNN first: server-863 GT forwarder' -Want '<the Lead: line(s)>'` |
-  | PAUSE | stop launching workers | `& $ib -Inbox lead add -Type PAUSE -Title 'no launches until the user says go' -Words '<the user''s words>' -Urgent` |
+  | NEW | work for the lead | `& $ib -Inbox lead add -Type NEW -Title '#NNN: suite on a cloud runner' -Words '<the user''s words>' -AskedBy user -Want '<what done looks like>'` |
+  | PLAN | one action from a planner `PLAN` note's `Lead:` lines (see **Planner**) | `& $ib -Inbox lead add -Type PLAN -Title '#NNN first: <one line>' -AskedBy planner -From P-266 -Want '<the Lead: line(s)>'` |
+  | PAUSE | stop launching workers | `& $ib -Inbox lead add -Type PAUSE -Title 'no launches until the user says go' -Words '<the user''s words>' -AskedBy user -Urgent` |
   | RESUME | lift a PAUSE | `& $ib -Inbox lead add -Type RESUME -Title 'launch again' -Supersedes L-012` |
-  | APPROVAL | the user's words, relayed | `& $ib -Inbox lead add -Type APPROVAL -Title '#NNN paid cloud run' -Words 'the user: "..."' [-WordsAt '<date> <time>']` |
+  | APPROVAL | the user's words, relayed | `& $ib -Inbox lead add -Type APPROVAL -Title '<month> cloud spend cap' -Words 'the user: "..."' -AskedBy user [-WordsAt '<date> <time>']` |
   | STUCK | your reply to a lead's `STUCK` (see **Stuck stories**) | `& $ib -Inbox lead add -Type STUCK -Title '#NNN: <one-line answer>' -Want '<details>'` |
   | DIRECTIVE, ASK | a standing rule for the lead, or a question it answers in its done note | |
 
   `-Urgent` puts an item first. `-Supersedes L-nnn[,L-mmm]` closes the named items with `superseded by <new id>`: a RESUME uses it to close the PAUSE, and any later instruction can use it to replace an earlier one.
 - **A PAUSE is a state.** It stays open, and the lead's `next` shows `PAUSE OPEN: L-nnn` every turn until a RESUME supersedes it. `& $ib -Inbox lead paused` lists open ones.
-- **An APPROVAL item is a record, not a permission.** The lead's classifier still denies spend approvals relayed by you, so the user still types spend approvals in the lead's session themselves.
+- **An APPROVAL item is a record, not a permission.** The lead's classifier still denies spend approvals relayed by you, so the user types cap changes, and any spend that wouldn't fit a cap, in the lead's session themselves. Spend that fits its month's cap needs no approval.
 - **Don't wait for acknowledgements.** The lead closes each item with a note naming the result (`story #n`, `comment #n`, `PR #n`, `Q-nnn`, `T-nnn`, `superseded by L-nnn`, `declined: <why>`, `done: <result>`). Read `& $ib -Inbox lead unrelayed` when the lead reports and whenever you brief the user. Tell the user what matters, then remove each item with `& $ib -Inbox lead relayed -Id L-012`. Only done items can be removed. A lead's `L-nnn question: ...` message gets an answer the same way: a new item, with `-Supersedes` if it replaces the old one.
 - **Not in the inbox:** `STALE` pings and queue answers (`Q-003 answered`, `T-002 done`); send those as messages, as before. STUCK replies do go in.
 - **Replacing a lead:** the new lead picks up the open items itself; the old lead's restart prep notes each unfinished one.
@@ -234,6 +241,13 @@ The user gets updates as a full account of what changed since they were last tol
   4. Update `briefed.md`.
 - **"What's new" or a status question:** answer with the full change since the last briefing, not only the latest event. Then update `briefed.md`.
 - **Results you relay during the day:** add each one to `briefed.md` as one line, so you don't tell the user twice.
+
+### The project story
+
+A running story of the project, with its twists and turns as things are figured out, kept apart from the directives and the daily log. The planner writes it into the repo's `docs/story/` as part of each `LOG` item; see the planner skill, **The project story**.
+- **The daily trigger.** A session cron (in `crons.md`) checks `docs/log/` each morning and dispatches a LOG item for each missing day, so the log and the story don't depend on the user's first message. The first-turn step above still applies if the cron missed a day.
+- **Mark the twists.** When the user makes a decision that changes direction, or a result changes what we believed, tag its `directives-log.md` entry with **(story)**. The next LOG item then knows it is a story beat. An E- or X- ASK report that changed the plan counts too: name it in the LOG item's `-Want`.
+- **The story PR is the planner's.** You only add the LOG items and relay their notes.
 
 ## Pinging the user
 
@@ -292,6 +306,8 @@ The project's stuck-story rule (see its work policy). A lead sends `STUCK <slug>
 
    Take all of it from the story's attempt log and `Diagnosis` comment, without digging further. If the diagnosis gives no options, add a planner ASK item to write them into the card.
 2. Add a lead STUCK item `#<n>: park, see Q-<nnn>` and send it. The lead parks the story.
+3. **Evidence and a report for the user.** When a troubleshooter or escalation pass couldn't fix it, the user gets something to look at, not just a question. The same STUCK item's `-Want` asks the lead for evidence of the failure the user can review (a recording, screenshots or logs, with run ids named; a fresh repro run if none exists) and a short report (goal, what was tried, the diagnosis, the options), posted on the story. File a `-Type task` queue card for the user, "review the evidence and report for #<n>", linking both once the lead reports them, and tell the user when they're ready.
+4. **Parking doesn't stop fixing.** The park covers only the choice that waits on the user. The STUCK item also tells the lead to keep working what doesn't depend on that answer: fixes the diagnosis named, narrower bugs, follow-up stories.
 
 ## Escalation session
 
@@ -309,13 +325,55 @@ One long-running session per project on Fable (`claude-fable-5-2`), named `escal
 Once a week the escalation session reads the project as a whole and asks whether we're still building the right things: drift from the roadmap, clusters of stuck work, risky assumptions, wasted effort. **the user kicks it off themselves, when the user's usage allows.**
 - **The log** is yours: `projects\<slug>\health-checks.md`, newest first, one entry per check: date, E-id, report path, a few summary lines, and what was routed where.
 - **Reminders.** When 7+ days have passed since the last logged check (or there is none), remind the user on the user's first message of a working day, in one line, with current usage from `mcp__ccd_session_mgmt__get_usage`. A weekly session cron (in the project's `crons.md`; create it if it's missing) also pings the user with PushNotification when a check is due.
-- **On the user's go:** `& $ib -Inbox escalation add -Type HEALTHCHECK -Title 'health check <yyyy-MM-dd>' -Want 'since <last check date, or "first check: the last 14 days">'`. Make sure the session starts fresh, then send `HEALTHCHECK <slug> E-<nnn>` plus the load-skill line.
+- **On the user's go:** `& $ib -Inbox escalation add -Type HEALTHCHECK -Title 'health check <yyyy-MM-dd>' -AskedBy user -Want 'since <last check date, or "first check: the last 14 days">'`. Make sure the session starts fresh, then send `HEALTHCHECK <slug> E-<nnn>` plus the load-skill line.
 - **On `HEALTHCHECK DONE E-<nnn>: <one line>`:** read the report at `projects\<slug>\health\<yyyy-MM-dd>.md`. Then:
   1. Log it in `health-checks.md`.
   2. Turn the `planner`-tagged recommendations into one REVIEW P-item (title `health check <date>`, the recommendations and report path in `-Want`) and send it.
   3. Turn each `lead`-tagged one into a lead item (NEW, or ASK for a question) and send them in one message.
   4. Put the `the user`-tagged ones in the user's briefing.
   5. Tell the user the summary, `relayed` the item, and commit.
+
+## Status agent
+
+Each orchestrator gets one status agent. It is a quiet Sonnet session that the user goes to for updates, and it sits next to the lead and the escalation session. Skill: `orchestra-status` (design notes in `$HOME\.claude\skills\orchestra-status\references\status-agent.md`).
+- **What it does:**
+  - It reads the queue, the inboxes and their archives, `summary.md`, `registry.md` and GitHub.
+  - It tells the user what changed since their last update.
+  - It logs what it told them and doesn't repeat it unless they ask for it specifically.
+  - It keeps `projects\<slug>\user-asks.md`. You don't keep that file. Mark the user's asks at the source with `-AskedBy user`.
+- **Start it yourself,** on a turn the user typed, when the registry has no live one:
+  1. Create `<ORCHESTRA_DIR>\status\CLAUDE.md` from `briefs.md` if it's missing.
+  2. `start_session` with the status settings row and the status brief from `briefs.md`.
+  3. Write `status: session <id>` next to the escalation line in `registry.md`, add a row to **Sessions**, and commit.
+  - On load, check it with `get_session`. If it's archived or gone, set the line to `status: none`, and start a new one on the user's next typed turn. Everything it needs is in files.
+- **Leave it alone.** Never message it, not even to re-read its skill. It clears itself, and `status\CLAUDE.md` loads the skill again.
+  - Don't open files under `status\` with Read: that would load its `CLAUDE.md` into your context.
+  - Use `status.ps1` to read them (`told`, `last`).
+  - `status\told\` is git-ignored. Your usual commit picks up `status\marker.json` and `user-asks.md`.
+- **`USER via status: "<words>" (<time>)`** is the user's request, passed on by the status agent. It passes requests for convenience, but it is meant to be mostly read-only. Treat the request as the user's own typed words, the way you treat a coordinator C-item that carries them:
+  - Record it and route it as usual. Items you add for it get `-AskedBy user`.
+  - Spend approvals, cap changes, credentials and permission changes don't count this way. The user types those in the session that needs them.
+  - It arrives on a turn the user didn't type here, so any session start it needs waits for their next typed turn (see **Starting sessions**).
+  - You don't reply to the status agent. Act, and tell the user in your next update.
+- **Your own updates don't change.** Give full updates when the user asks you. Otherwise, judge the update style from what was worked on recently.
+
+## Coordinator
+
+A coordinator session can sit above the orchestrators (skill `coordinator`, in its own `<coordinator folder>`; its session id is in that folder's `units.md`). It gives the user one view across projects and hands their cross-project decisions down. Nothing changes between you and the user: they still talk to you directly, and their direct words win over a C-item (say so in the item's done note). You keep two things for it, per project:
+
+- **`projects\<slug>\summary.md`: the digest it reads instead of asking you.** About 50 lines, from `references\summary-template.md`. Rewrite it, don't append. Update it whenever you brief the user, when priorities, blockers or the queue change in a way they'd want to know, and at least once a day on an active project. It must be readable by someone who has never seen the project. The coordinator never reads `state.md`.
+- **`projects\<slug>\coordinator-inbox.json` (`C-nnn`): its instructions to you.** It adds items and sends `C-nnn <TYPE>: <title>`; the item holds the rest. Work it with `& $ib -Inbox coordinator -Project <slug> next|show|start|done`, and close every item with a done note naming the result. You don't acknowledge by message. Check `next` on load and whenever a `C-nnn` message arrives.
+
+| Type | What you do |
+|---|---|
+| DIRECTIVE | The user's standing decision, in `words`. Record it exactly as **Planner** says for any standing decision of theirs (log, then digest), marked `via coordinator C-nnn`, and route it the same way. If `words` is empty and the item would change direction, spend or scope, don't act: close it `declined: no words from the user`. |
+| ASK | Answer in the done note, or in a file the note names. Refresh `summary.md` if that is the answer. |
+| ANSWER | The user answered a queue card in the coordinator session. Title `Q-nnn: ...` or `T-nnn done: ...`; their full words are in `words`. Record it as **Recording an answer** says, as if they had typed it to you. |
+| RESOURCE | A share of something the projects share (usage, disk, RAM, local clients): a cap, a pause or a release. Turn it into a lead item (DIRECTIVE, PAUSE or RESUME) and put what the project now holds in the done note. |
+
+- **Spend approvals and credentials don't arrive this way.** The user types those in the session that needs them, as before.
+- **Messaging the coordinator** is rare. `C-nnn question: <what you need>` when you can neither act on an item nor decline it. `COORD <slug>: <one line>` when your project needs something from another project or more of a shared resource, or you see a conflict between projects. Put the same line under "Needs from other projects or the coordinator" in `summary.md`, so it survives a lost message. Routine progress never goes to it.
+- **No coordinator session** (the `units.md` line is missing, or the session is archived): keep `summary.md` current anyway and carry on.
 
 ## Status updates
 
@@ -324,6 +382,8 @@ Once a week the escalation session reads the project as a whole and asks whether
 - the last push time on each running branch in the project's Workers table, e.g. `gh api repos/<owner>/<repo>/branches/<branch> --jq .commit.commit.committer.date`
 
 Also run `& $ib -Inbox lead stale` (open or in-progress L-items not updated for over an hour; `-Older <minutes>` changes the hour) and name any it lists in the status.
+
+The status agent runs the same GitHub reads for the user, but it only reports them. Flagging stays with you.
 
 If any running branch has had no push for over 15 minutes, flag it to the lead in one message: `STALE <slug>: <branch> (#<story>) no push since <time>`, one line per branch. Add a line per stale L-item: `STALE <slug>: L-012 not updated since <time>`. Don't flag the same branch or item again until it has moved or the lead has replied.
 

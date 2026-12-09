@@ -1,6 +1,6 @@
 # Orchestra skills
 
-A reusable set of role skills for running one or more software projects through a hierarchy of AI sessions, for Claude Code and Codex. One orchestrator is the user's single interface. Each project gets a lead that plans and runs workers, and optionally a planner, a troubleshooter and an escalation session. Questions and manual tasks for the user go into a shared queue.
+A reusable set of role skills for running one or more software projects through a hierarchy of AI sessions, for Claude Code and Codex, with launchers for running workers on Codex, Claude Code or the Antigravity CLI. One orchestrator is the user's single interface. Each project gets a lead that plans and runs workers, and optionally a planner, a troubleshooter and an escalation session. Questions and manual tasks for the user go into a shared queue.
 
 This repo is generalized from a setup in daily use. It is not a mirror: nothing here is synced from, or to, anyone's running copy.
 
@@ -8,7 +8,8 @@ This repo is generalized from a setup in daily use. It is not a mirror: nothing 
 
 - **Claude Code in the Claude desktop app.** The skills call its session-management MCP tools, such as `mcp__ccd_session__start_session` and `mcp__ccd_session_mgmt__get_session`, to start and track sessions.
 - **Codex** (optional), for the Codex skills in `codex/skills/` and the `codex_task.py` launcher.
-- **Windows with PowerShell 5.1** for the helper scripts (`queue.ps1`, `inbox.ps1`, `planner-inbox.ps1`).
+- **Antigravity CLI (`agy`)** (optional), for the `agy_task.py` launcher.
+- **Windows with PowerShell 5.1** for the helper scripts (`queue.ps1`, `inbox.ps1`, `planner-inbox.ps1`, `status.ps1`).
 - **Model ids** are pinned in [`claude/skills/orchestrator/references/briefs.md`](claude/skills/orchestrator/references/briefs.md), and the subagent definitions in `claude/agents/` set their own. Change them there to match the models you have.
 - **gh CLI**, if your backlog is GitHub issues: `project-kit/BACKLOG-CLI.md` maps the backlog contract onto it.
 
@@ -22,6 +23,8 @@ This repo is generalized from a setup in daily use. It is not a mirror: nothing 
 | `orchestra-planner` | Keeps the project's long-term plan, docs and backlog coherent, works out what each user decision implies, sends planning notes. Never builds. |
 | `orchestra-troubleshooter` | Fresh second opinion on a stuck story: reads the story, attempt log and evidence, posts one diagnosis with one verdict. Never builds. |
 | `orchestra-escalation` | One long-running higher-model session per project for deeper diagnoses and a weekly health check. Never builds. |
+| `orchestra-status` | One quiet, mostly read-only session per orchestrator that the user goes to for updates. Says what changed since the last update, lists the user's own asks with their status, and passes requests to the orchestrator. Never starts or steers work. |
+| `coordinator` | The level above the orchestrators, for several projects at once. Reads each orchestrator's `summary.md` digest, gives the user one view across projects, and hands cross-project decisions down as durable `C-nnn` items in each unit's `coordinator-inbox.json`. A coordinator can itself be a unit of a higher coordinator. |
 | `orchestra-adopt` | Surveys an existing repo read-only before it joins the orchestra: maps it onto the project-kit checklist with evidence, describes its existing merge and deploy process as it is, and writes a report and draft context files outside the repo. `claude/agents/orchestra-adopter.md` is the subagent form. |
 
 The planner and troubleshooter can run either as sessions or as one-shot subagents (`claude/agents/orchestra-planner.md`, `orchestra-troubleshooter.md`).
@@ -55,11 +58,11 @@ Ask an agent to use `$compaction-tuning` to compare settings for recent sessions
 
 ## Layout
 
-- `claude/skills/` holds the Claude Code skills. `orchestrator/` also has `references/` (protocol, briefs, state template) and `scripts/` (`queue.ps1`, `inbox.ps1`, `planner-inbox.ps1`, Windows PowerShell 5.1).
+- `claude/skills/` holds the Claude Code skills. `orchestrator/` also has `references/` (protocol, briefs, state and summary templates) and `scripts/` (`queue.ps1`, `inbox.ps1`, `planner-inbox.ps1`, `status.ps1`, Windows PowerShell 5.1).
 - `claude/agents/` holds the subagent definitions.
 - `codex/skills/` holds condensed Codex versions of the orchestrator, lead, planner, troubleshooter, worker and adopt roles.
 - `project-kit/` holds the templates, backlog contract, practices, example and reference files for adopting a repo.
-- `launchers/` holds `codex_task.py` and `claude_task.py`, which let a lead run a story on the other harness as a worker subagent, plus a pre-push guard hook. See [`launchers/README.md`](launchers/README.md).
+- `launchers/` holds `codex_task.py`, `claude_task.py` and `agy_task.py`, which let a lead run a story on another harness (Codex, Claude Code, or the Antigravity CLI) as a worker subagent, plus a pre-push guard hook. `agy_task.py` checks the agy quota before each launch and answers the agent's shell permission requests from your Claude Code allow and deny rules. See [`launchers/README.md`](launchers/README.md).
 
 ## Install
 
@@ -96,10 +99,12 @@ State folder layout (created as you go):
   queue/                        Q-nnn questions and T-nnn tasks for the user (queue.ps1)
   projects/<slug>/
     state.md                    the lead's state file
+    summary.md                  the orchestrator's digest for a coordinator, when there is one
     directives.md               the user's standing rules, a compact digest
     directives-log.md           the full history of those rules
-    plan.md                     the planner's notes
+    plan\                       the planner's notes, one file per thread
     lead-inbox.json  planner-inbox.json  troubleshooter-inbox.json  escalation-inbox.json
+    coordinator-inbox.json      C-nnn items from a coordinator, worked by the orchestrator
     briefed.md                  what the user has been told
     crons.md                    the orchestrator's recurring session crons (their only durable record)
     health-checks.md  health/   the log of weekly health checks and expiring credentials; the reports

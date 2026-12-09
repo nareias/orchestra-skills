@@ -18,7 +18,11 @@ param(
     [string[]]$Supersedes,
     [string]$Note,
     [string]$Status,
-    [int]$Older
+    [int]$Older,
+    [string]$AskedBy,
+    [string[]]$From,
+    [string]$Since,
+    [switch]$Archive
 )
 
 & (Join-Path $PSScriptRoot 'inbox.ps1') -Inbox planner @PSBoundParameters
